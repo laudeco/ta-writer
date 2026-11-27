@@ -7,6 +7,7 @@ namespace App\Publication\Adapter;
 use App\Browser\AgirAuthenticator;
 use App\Browser\BrowserSessionInterface;
 use App\Browser\NotAuthenticatedException;
+use App\Publication\PublishProgress;
 use App\Jira\JiraClient;
 use App\Jira\JiraSyncOptions;
 use App\Jira\JiraTicketSynchronizer;
@@ -49,6 +50,7 @@ final class AgirPublisher implements PublisherInterface
         private readonly string $confluenceOrigin,
         private readonly string $jiraBaseUrl,
         private readonly ?string $jiraToken,
+        private readonly PublishProgress $progress,
     ) {
     }
 
@@ -123,10 +125,22 @@ final class AgirPublisher implements PublisherInterface
                 }
             }
         }
+        // saves what is written so far, each time it is called: the keys and links of a run are kept even when it stops
+        $checkpoint = function () use (&$stored, &$updates, $request): void {
+            $stored = $this->checkpoint($request, $stored, $updates);
+        };
+        // the lines of the run so far go to the progress file the publish page reads (a dry run returned above)
+        $flushed = 0;
+        $flush = function () use (&$messages, &$flushed, $request): void {
+            $this->progress->append($request->documentId, array_slice($messages, $flushed));
+            $flushed = count($messages);
+        };
+        $this->progress->start($request->documentId);
         try {
             $auth = new AgirAuthenticator($this->session, $this->confluenceOrigin);
-            $auth->ensureLoggedIn(static function (string $instruction) use (&$messages): void {
+            $auth->ensureLoggedIn(static function (string $instruction) use (&$messages, $flush): void {
                 $messages[] = $instruction;
+                $flush();
             });
 
             $client = new BrowserConfluenceClient($this->session, $this->confluenceOrigin);
@@ -138,6 +152,8 @@ final class AgirPublisher implements PublisherInterface
             $tsBase = $cloner->fetchBody((string) ($request->options['refTsPageId'] ?? '3399544715'));
 
             foreach ($model['epics'] as $e => $epic) {
+                $checkpoint();
+                $flush();
                 if (!$selection->includes("/epics/$e")) {
                     $messages[] = sprintf('%s: not selected, skipped', $epic['displayTitle']);
                     continue;
@@ -155,6 +171,7 @@ final class AgirPublisher implements PublisherInterface
                     $this->diagrams->collect($epic['diagrams'], 'epic'.($e + 1)),
                     $messages, $updates, "/epics/$e",
                 );
+                $flush();
 
                 foreach ($epic['technicalStories'] as $t => $ts) {
                     if (!$selection->includes("/epics/$e/technicalStories/$t")) {
@@ -181,6 +198,7 @@ final class AgirPublisher implements PublisherInterface
                         $this->diagrams->collect($ts['diagrams'], $prefix),
                         $messages, $updates, "/epics/$e/technicalStories/$t",
                     );
+                    $flush();
 
                     foreach ($ts['subtasks'] as $s => $sub) {
                         $path = "/epics/$e/technicalStories/$t/subtasks/$s";
@@ -196,6 +214,7 @@ final class AgirPublisher implements PublisherInterface
                             $this->bodies->subtask($sub, $format, $files['files'], $ts['displayTitle'], $tsKey),
                             $files, $messages, $updates, $path,
                         );
+                        $flush();
                     }
                 }
             }
@@ -223,7 +242,9 @@ final class AgirPublisher implements PublisherInterface
             $status = 'failed';
         } finally {
             $this->session->close();
-            $this->save($request, $stored, $updates);
+            $flush();
+            $checkpoint();
+            $this->progress->finish($request->documentId);
         }
 
         return new PublishResult($status, $messages);
@@ -332,15 +353,18 @@ final class AgirPublisher implements PublisherInterface
     }
 
     /**
+     * Writes what the run has produced so far (the keys and links in $updates) into the analysis, as a new version.
+     * Nothing is written in a dry run, or when there is nothing new. Returns the stored document to write on next.
+     *
      * @param array<string, array<string, mixed>> $updates
      */
-    private function save(PublishRequest $request, StoredDocument $stored, array $updates): void
+    private function checkpoint(PublishRequest $request, StoredDocument $stored, array $updates): StoredDocument
     {
         if ($request->dryRun || $updates === []) {
-            return;
+            return $stored;
         }
-        // one version for the whole run, even when it stopped halfway: what was written keeps its link
-        $this->repository->save($request->documentId, $this->writeBack->apply($stored->data, $updates), 'agir', $stored->version);
+
+        return $this->repository->save($request->documentId, $this->writeBack->apply($stored->data, $updates), 'agir', $stored->version);
     }
 
     private function jiraMacro(?string $key): string

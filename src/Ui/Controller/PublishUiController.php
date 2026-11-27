@@ -6,10 +6,12 @@ namespace App\Ui\Controller;
 
 use App\Publication\PublicationService;
 use App\Publication\PublisherRegistry;
+use App\Publication\PublishProgress;
 use App\Publication\PublishResult;
 use App\Publication\Selection;
 use App\Storage\TaRepositoryInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -24,7 +26,19 @@ final class PublishUiController extends AbstractController
         private readonly TaRepositoryInterface $repository,
         private readonly PublicationService $service,
         private readonly PublisherRegistry $registry,
+        private readonly PublishProgress $progress,
     ) {
+    }
+
+    /**
+     * What a publication run has done so far, polled by the publish page while the run goes on.
+     */
+    #[Route('/documents/{id}/publish/progress', name: 'ui_publish_progress', methods: ['GET'])]
+    public function progress(string $id): JsonResponse
+    {
+        $this->repository->get($id);
+
+        return $this->json($this->progress->snapshot($id));
     }
 
     #[Route('/documents/{id}/publish', name: 'ui_publish', methods: ['GET'])]
