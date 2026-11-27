@@ -89,7 +89,7 @@ project root.
 | `AGIR_DISPLAY` | `:99` | Virtual display of the AGIR login window (started by TA Writer when a login is needed) |
 | `CONFLUENCE_BASE_URL` | `https://espace.agir.orange.com` | Confluence instance |
 | `JIRA_BASE_URL` | `https://portail.agir.orange.com` | Jira instance |
-| `CONFLUENCE_PAT` | empty | Confluence Personal Access Token, in `.env.local` only |
+| `CONFLUENCE_PAT` | empty | Confluence Personal Access Token, in `.env.local` only. When set, the AGIR publication writes its pages with it too (no browser, no login window); when empty, AGIR goes through the logged-in browser |
 | `JIRA_PAT` | empty | Jira Personal Access Token, in `.env.local` only |
 | `APP_SECRET` | placeholder | Symfony secret. Change it outside your local machine |
 

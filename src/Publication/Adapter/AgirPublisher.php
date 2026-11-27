@@ -8,6 +8,7 @@ use App\Browser\AgirAuthenticator;
 use App\Browser\BrowserSessionInterface;
 use App\Browser\NotAuthenticatedException;
 use App\Publication\PublishProgress;
+use App\Publication\Confluence\HttpConfluenceClient;
 use App\Jira\JiraClient;
 use App\Jira\JiraSyncOptions;
 use App\Jira\JiraTicketSynchronizer;
@@ -51,6 +52,7 @@ final class AgirPublisher implements PublisherInterface
         private readonly string $jiraBaseUrl,
         private readonly ?string $jiraToken,
         private readonly PublishProgress $progress,
+        private readonly ?string $confluenceToken = null,
     ) {
     }
 
@@ -137,13 +139,18 @@ final class AgirPublisher implements PublisherInterface
         };
         $this->progress->start($request->documentId);
         try {
-            $auth = new AgirAuthenticator($this->session, $this->confluenceOrigin);
-            $auth->ensureLoggedIn(static function (string $instruction) use (&$messages, $flush): void {
-                $messages[] = $instruction;
-                $flush();
-            });
-
-            $client = new BrowserConfluenceClient($this->session, $this->confluenceOrigin);
+            if ((string) $this->confluenceToken !== '') {
+                // the Personal Access Token of AGIR: the pages are written by PHP, no browser and no login window
+                $client = new HttpConfluenceClient($this->confluenceOrigin, (string) $this->confluenceToken);
+            } else {
+                // no token: the pages go through the logged-in browser, as before
+                $auth = new AgirAuthenticator($this->session, $this->confluenceOrigin);
+                $auth->ensureLoggedIn(static function (string $instruction) use (&$messages, $flush): void {
+                    $messages[] = $instruction;
+                    $flush();
+                });
+                $client = new BrowserConfluenceClient($this->session, $this->confluenceOrigin);
+            }
             $pages = new ConfluencePagePublisher($client, $this->confluenceOrigin);
             $cloner = new ReferencePageCloner($client);
             $sync = new JiraTicketSynchronizer($jira);

@@ -124,3 +124,4 @@ services:
             $confluenceOrigin: '%env(CONFLUENCE_BASE_URL)%'
             $jiraBaseUrl: '%env(JIRA_BASE_URL)%'
             $jiraToken: '%env(default::JIRA_PAT)%'
+            $confluenceToken: '%env(default::CONFLUENCE_PAT)%'
