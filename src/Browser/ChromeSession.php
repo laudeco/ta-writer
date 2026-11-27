@@ -30,6 +30,7 @@ final class ChromeSession implements BrowserSessionInterface
     public function start(bool $headless): void
     {
         $this->close();
+        $this->releaseProfile();
         if (!is_dir($this->profileDir) && !mkdir($this->profileDir, 0700, true) && !is_dir($this->profileDir)) {
             throw new \RuntimeException(sprintf('Cannot create the browser profile %s', $this->profileDir));
         }
@@ -112,5 +113,37 @@ final class ChromeSession implements BrowserSessionInterface
         $this->browser?->close();
         $this->browser = null;
         $this->page = null;
+    }
+
+    /**
+     * Chrome keeps its profile locked (SingletonLock, a link to "host-pid"). A lock held by a live browser stops the run
+     * with a message: that window may be the one of a login in progress, so it is not closed from here. A lock left by a
+     * browser that is gone is removed.
+     */
+    private function releaseProfile(): void
+    {
+        $lock = $this->profileDir.'/SingletonLock';
+        if (!is_link($lock)) {
+            return;
+        }
+        $target = (string) readlink($lock);
+        $pid = (int) substr($target, (int) strrpos($target, '-') + 1);
+        if ($pid > 0 && $this->isRunning($pid)) {
+            throw new NotAuthenticatedException(sprintf(
+                "Une fenêtre Chrome est déjà ouverte sur le profil AGIR (processus %d). Fermez-la (dans noVNC : http://127.0.0.1:6080/vnc.html), puis relancez. Rien n'a été écrit.",
+                $pid,
+            ));
+        }
+        unlink($lock);
+    }
+
+    private function isRunning(int $pid): bool
+    {
+        $stat = @file_get_contents('/proc/'.$pid.'/stat');
+        if ($stat === false) {
+            return false;
+        }
+        // "pid (name) S ...": the state letter follows the closing parenthesis; a zombie has exited
+        return preg_match('/\) ([A-Za-z])/', $stat, $state) === 1 && $state[1] !== 'Z';
     }
 }
