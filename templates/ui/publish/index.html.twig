@@ -58,10 +58,31 @@
         <form method="post" action="/documents/{{ id }}/publish">
             <input type="hidden" name="format" value="{{ format }}">
             {% for option in options %}
+                {% if option.name == 'select' %}
+                    {# the pages to write: a tree of the document. The value is the chosen paths; empty means everything. #}
+                    <div class="field selection" data-selection>
+                        <span>{{ option.label }}</span>
+                        <input type="hidden" name="options[select]" value="{{ answers.select ?? '' }}" data-selection-value>
+                        <label class="sel-all"><input type="checkbox" data-selection-all checked> Everything</label>
+                        <div class="sel-tree" role="group" aria-label="Pages to write">
+                            {% for row in tree %}
+                                <div class="sel-row" style="padding-left: {{ row.depth * 18 }}px">
+                                    <label><input type="checkbox" data-selection-node data-path="{{ row.path }}" data-parent="{{ row.parent }}"> {{ row.label }}</label>
+                                    <button type="button" class="small ghost" data-selection-children="{{ row.path }}" title="Choose this node and everything under it">with children</button>
+                                    <span class="sel-state" data-selection-state="{{ row.path }}"></span>
+                                </div>
+                            {% else %}
+                                <p class="muted">No epic yet.</p>
+                            {% endfor %}
+                        </div>
+                        <small class="muted">A chosen page is written with its parents, which are always written with it.</small>
+                    </div>
+                {% else %}
                 <label class="field">
                     <span>{{ option.label }}{% if option.required %} <span class="req">*</span>{% endif %}</span>
                     <input type="text" name="options[{{ option.name }}]" value="{{ answers[option.name] ?? option.default ?? '' }}"{% if option.required %} required{% endif %}>
                 </label>
+                {% endif %}
             {% else %}
                 <p class="muted">No option for this format.</p>
             {% endfor %}
@@ -73,3 +94,4 @@
     </section>
 </div>
 {% endblock %}
+{% block scripts %}<script src="/assets/publish-selection.js" defer></script>{% endblock %}

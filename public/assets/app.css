@@ -565,3 +565,11 @@ fieldset.object[data-kind="group"]:not(.root) { border-left: 4px solid var(--kin
 .doc-nav-list li.has-error > a { color: var(--danger); }
 .doc-nav-list li.has-error > a::after { content: ' \25CF'; font-size: 9px; vertical-align: middle; }
 #status.is-error, .autosave-status.is-error { color: var(--danger); font-weight: 600; }
+
+/* ---------- choosing the pages to write ---------- */
+.selection .sel-all { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; margin: 4px 0 6px; }
+.sel-tree { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 8px; background: var(--surface); }
+.sel-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; }
+.sel-row label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.sel-row button { padding: 1px 6px; font-size: 11px; }
+.sel-state { font-size: 11.5px; color: var(--muted); margin-left: auto; white-space: nowrap; }

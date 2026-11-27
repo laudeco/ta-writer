@@ -53,6 +53,47 @@ final class PublishUiController extends AbstractController
     }
 
     /**
+     * The nodes a publication can write, in document order: the epics, their technical stories, and the sub-tasks under them.
+     * Each row says its path, its depth and the path of its parent: the page uses them to lock the parents of a chosen node.
+     *
+     * @param array<string, mixed> $document
+     *
+     * @return list<array{path: string, label: string, depth: int, parent: string}>
+     */
+    private function tree(array $document): array
+    {
+        $rows = [];
+        foreach ($document['epics'] ?? [] as $e => $epic) {
+            $epicPath = "/epics/$e";
+            $rows[] = ['path' => $epicPath, 'label' => $this->label($epic), 'depth' => 0, 'parent' => ''];
+            foreach ($epic['technicalStories'] ?? [] as $t => $ts) {
+                $tsPath = "$epicPath/technicalStories/$t";
+                $rows[] = ['path' => $tsPath, 'label' => $this->label($ts), 'depth' => 1, 'parent' => $epicPath];
+                foreach ($ts['subtasks'] ?? [] as $s => $sub) {
+                    $rows[] = ['path' => "$tsPath/subtasks/$s", 'label' => $this->label($sub), 'depth' => 2, 'parent' => $tsPath];
+                }
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param array<string, mixed> $node
+     */
+    private function label(array $node): string
+    {
+        $reference = trim((string) ($node['reference'] ?? ''));
+        $title = trim((string) ($node['title'] ?? ''));
+
+        if ($reference === '' && $title === '') {
+            return '(untitled)';
+        }
+
+        return $reference !== '' && $title !== '' ? $reference.' — '.$title : $reference.$title;
+    }
+
+    /**
      * @param array<string, string> $answers
      */
     private function page(string $id, string $format, array $answers, ?PublishResult $result, int $status = Response::HTTP_OK): Response
@@ -64,6 +105,7 @@ final class PublishUiController extends AbstractController
         $options = $this->service->optionsFor($format);
 
         return $this->render('ui/publish/index.html.twig', [
+            'tree' => $this->tree($this->repository->get($id)->data),
             'id' => $id,
             'format' => $format,
             'formats' => $formats,

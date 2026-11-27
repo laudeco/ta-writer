@@ -169,6 +169,11 @@ curl -X POST -H 'Content-Type: application/json' --data-binary @docs/ta-writer.d
 
 The contents (sommaires) list the epics, the technical stories and their sub-tasks, in the Markdown, the PDF and the epic pages of the Confluence export.
 
+**Choosing what to write.** The Confluence, AGIR and Jira publications take the option `select`: the paths of the nodes to write,
+separated by commas (`/epics/0`, `/epics/0/technicalStories/1`, `/epics/0/technicalStories/1/subtasks/2`). Empty means the whole document.
+A chosen node is written with its parents, always: a sub-task brings its technical story and its epic. The publication page shows the
+choice as a tree; on the command line: `--option select=/epics/0/technicalStories/1/subtasks/2`. The dry run says which nodes are skipped.
+
 ```sh
 make publish d=20261123_ta-writer f=markdown
 docker compose run --rm php php bin/console app:ta:publish 20261123_ta-writer --format=json --option withSchema=no
