@@ -45,14 +45,17 @@ final class JiraPublisherTest extends TestCase
         ];
     }
 
-    private function publisher(MockHttpClient $http, string $token = 'secret-token'): JiraPublisher
+    /**
+     * @param array<string, mixed>|null $stored the document the repository holds (the one the test publishes by default)
+     */
+    private function publisher(MockHttpClient $http, string $token = 'secret-token', ?array $stored = null): JiraPublisher
     {
         return new JiraPublisher(
             new DocumentModelBuilder(new ReferenceResolver()),
             new DiagramAttachments(new MermaidRenderer(sys_get_temp_dir().'/ta-writer-test-mermaid')),
             new JiraDescriptionBuilder(new MarkdownToJiraWiki(new ContentConverter())),
             new DocumentWriteBack(),
-            $this->repositoryHolding($this->document()),
+            $this->repositoryHolding($stored ?? $this->document()),
             'https://jira.example',
             $token,
             $http,
@@ -68,6 +71,7 @@ final class JiraPublisherTest extends TestCase
     {
         $repository = $this->createStub(TaRepositoryInterface::class);
         $repository->method('get')->willReturn(new StoredDocument('20261123_demo', $document, 3, new \DateTimeImmutable()));
+        $repository->method('save')->willReturn(new StoredDocument('20261123_demo', $document, 4, new \DateTimeImmutable()));
 
         return $repository;
     }
@@ -175,6 +179,29 @@ final class JiraPublisherTest extends TestCase
         self::assertSame('done', $result->status, implode("\n", $result->messages));
         self::assertCount(0, array_filter($log, static fn (array $c): bool => $c['method'] === 'POST'), 'known tickets are not created again');
         self::assertCount(3, array_filter($log, static fn (array $c): bool => $c['method'] === 'PUT'), 'every known ticket gets its content rewritten');
+    }
+
+    public function testOnlyTheChosenSubtaskAndItsParentsAreWritten(): void
+    {
+        $document = $this->document();
+        // a second sub-task, which is not chosen
+        $document['epics'][0]['technicalStories'][0]['subtasks'][] = [
+            'title' => 'Second subtask', 'reference' => 'Subtask#2', 'what' => 'Other.', 'why' => '', 'where' => '', 'how' => '',
+            'resources' => [], 'diagrams' => [],
+        ];
+        $log = [];
+        $request = new PublishRequest('20261123_demo', $document, [
+            'epicProject' => 'CFPOPR', 'storyProject' => 'CFPOBT', 'select' => '/epics/0/technicalStories/0/subtasks/1',
+        ], false);
+
+        $result = $this->publisher($this->jira($log), 'secret-token', $document)->publish($request);
+
+        self::assertSame('done', $result->status, implode("\n", $result->messages));
+        self::assertCount(3, array_filter($log, static fn (array $c): bool => $c['method'] === 'POST'), 'the epic, the story and the chosen sub-task');
+        $written = implode("\n", array_map(static fn (array $c): string => (string) ($c['body']['fields']['summary'] ?? ''), array_filter($log, static fn (array $c): bool => $c['method'] === 'POST')));
+        self::assertStringContainsString('Subtask#2', $written);
+        self::assertStringNotContainsString('Subtask#1', $written, 'the other sub-task is not written');
+        self::assertStringContainsString('not selected, skipped', implode("\n", $result->messages));
     }
 
     public function testAJiraThatRejectsTheTokenWritesNothing(): void

@@ -12,6 +12,7 @@ use App\Publication\Confluence\DiagramAttachments;
 use App\Reference\DependencyRef;
 use App\Publication\DocumentWriteBack;
 use App\Publication\OptionDefinition;
+use App\Publication\Selection;
 use App\Publication\PublisherInterface;
 use App\Publication\PublishRequest;
 use App\Publication\PublishResult;
@@ -67,6 +68,7 @@ final class JiraPublisher implements PublisherInterface
             new OptionDefinition('subtaskType', 'Issue type of a sub-task', false, 'Sub-task'),
             new OptionDefinition('epicLinkField', 'Custom field that links a story to its epic', false, 'customfield_10000'),
             new OptionDefinition('epicNameField', 'Custom field "Epic Name", when the project requires it (empty = not sent)', false),
+            new OptionDefinition('select', 'Tickets to write: the chosen epics, technical stories and sub-tasks, with their parents (empty = all)', false),
         ];
     }
 
@@ -76,8 +78,13 @@ final class JiraPublisher implements PublisherInterface
         $model = $this->builder->build($request->document);
         $stored = $this->repository->get($request->documentId);
 
+        try {
+            $selection = Selection::fromOption((string) ($request->options['select'] ?? ''), $request->document);
+        } catch (\InvalidArgumentException $e) {
+            return new PublishResult('failed', [$e->getMessage()]);
+        }
         if ($request->dryRun) {
-            return new PublishResult('dry-run', $this->plan($model, $options));
+            return new PublishResult('dry-run', $this->plan($model, $options, $selection));
         }
         if ((string) $this->jiraToken === '') {
             return new PublishResult('failed', ['JIRA_PAT is not set. Add it to .env.local (never commit it).']);
@@ -94,7 +101,28 @@ final class JiraPublisher implements PublisherInterface
         $ticketByRef = [];
         $status = 'done';
         try {
+            $selection = Selection::fromOption((string) ($request->options['select'] ?? ''), $request->document);
+        } catch (\InvalidArgumentException $e) {
+            return new PublishResult('failed', [$e->getMessage()]);
+        }
+        // the keys already in the document also name the nodes that are not written: the Blocks links need them
+        foreach ($model['epics'] as $epic) {
+            $ticketByRef[$epic['reference']] = $epic['ticket'] ?: ($ticketByRef[$epic['reference']] ?? '');
+            foreach ($epic['technicalStories'] as $ts) {
+                $ticketByRef[$ts['reference']] = $ts['ticket'] ?: ($ticketByRef[$ts['reference']] ?? '');
+                foreach ($ts['subtasks'] as $sub) {
+                    $key = DependencyRef::subtask($ts['reference'], $sub['reference']);
+                    $ticketByRef[$key] = $sub['ticket'] ?: ($ticketByRef[$key] ?? '');
+                }
+            }
+        }
+
+        try {
             foreach ($model['epics'] as $e => $epic) {
+                if (!$selection->includes("/epics/$e")) {
+                    $messages[] = sprintf('%s: not selected, skipped', $epic['displayTitle']);
+                    continue;
+                }
                 $epicPrefix = 'epic'.($e + 1);
                 // the user stories have no ticket: their diagrams go with the epic
                 $epicDiagrams = $this->diagrams->collect($epic['diagrams'], $epicPrefix);
@@ -112,6 +140,10 @@ final class JiraPublisher implements PublisherInterface
                 $ticketByRef[$epic['reference']] = $epicKey;
 
                 foreach ($epic['technicalStories'] as $t => $ts) {
+                    if (!$selection->includes("/epics/$e/technicalStories/$t")) {
+                        $messages[] = sprintf('%s: not selected, skipped', $ts['displayTitle']);
+                        continue;
+                    }
                     $tsPrefix = sprintf('epic%d-ts%d', $e + 1, $t + 1);
                     $tsFiles = $this->diagrams->collect($ts['diagrams'], $tsPrefix);
                     $tsKey = $this->ensureTicket(
@@ -122,6 +154,10 @@ final class JiraPublisher implements PublisherInterface
                     $ticketByRef[$ts['reference']] = $tsKey;
 
                     foreach ($ts['subtasks'] as $s => $sub) {
+                        if (!$selection->includes("/epics/$e/technicalStories/$t/subtasks/$s")) {
+                            $messages[] = sprintf('%s: not selected, skipped', $sub['displayTitle']);
+                            continue;
+                        }
                         $subFiles = $this->diagrams->collect($sub['diagrams'], $tsPrefix.'-st'.($s + 1));
                         $subKey = $this->ensureTicket(
                             $jira, $sync, 'sub', $sub, $tsKey, $options,
@@ -228,17 +264,29 @@ final class JiraPublisher implements PublisherInterface
      *
      * @return list<string>
      */
-    private function plan(array $model, JiraSyncOptions $options): array
+    private function plan(array $model, JiraSyncOptions $options, Selection $selection): array
     {
         $lines = [];
-        foreach ($model['epics'] as $epic) {
+        foreach ($model['epics'] as $e => $epic) {
+            if (!$selection->includes("/epics/$e")) {
+                $lines[] = sprintf('%s: not selected, skipped', $epic['displayTitle']);
+                continue;
+            }
             $lines[] = sprintf('%s: %s (%s)', $epic['displayTitle'], $epic['ticket'] ? 'known: '.$epic['ticket'] : 'would create', $options->epicProject);
             foreach ($epic['userStories'] as $us) {
                 $lines[] = sprintf('  %s: no ticket, listed in the epic description', $us['displayTitle']);
             }
-            foreach ($epic['technicalStories'] as $ts) {
+            foreach ($epic['technicalStories'] as $t => $ts) {
+                if (!$selection->includes("/epics/$e/technicalStories/$t")) {
+                    $lines[] = sprintf('  %s: not selected, skipped', $ts['displayTitle']);
+                    continue;
+                }
                 $lines[] = sprintf('  %s: %s (%s)', $ts['displayTitle'], $ts['ticket'] ? 'known: '.$ts['ticket'] : 'would create', $options->storyType);
-                foreach ($ts['subtasks'] as $sub) {
+                foreach ($ts['subtasks'] as $s => $sub) {
+                    if (!$selection->includes("/epics/$e/technicalStories/$t/subtasks/$s")) {
+                        $lines[] = sprintf('    %s: not selected, skipped', $sub['displayTitle']);
+                        continue;
+                    }
                     $lines[] = sprintf('    %s: %s (%s)', $sub['displayTitle'], $sub['ticket'] ? 'known: '.$sub['ticket'] : 'would create', $options->subtaskType);
                 }
             }

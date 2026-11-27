@@ -19,6 +19,7 @@ use App\Publication\Confluence\PageBodyBuilder;
 use App\Publication\Confluence\PageSpec;
 use App\Publication\DocumentWriteBack;
 use App\Publication\OptionDefinition;
+use App\Publication\Selection;
 use App\Publication\PublisherInterface;
 use App\Publication\PublishRequest;
 use App\Publication\PublishResult;
@@ -72,6 +73,7 @@ final class AgirPublisher implements PublisherInterface
             new OptionDefinition('analystUserKey', 'Technical Analyst userkey (32 hex, from the AGIR user profile)', false),
             new OptionDefinition('refEpicPageId', 'Reference page of an epic (its body and cells are cloned)', false, '3398621794'),
             new OptionDefinition('refTsPageId', 'Reference page of a technical story (its body and cells are cloned)', false, '3399544715'),
+            new OptionDefinition('select', 'Pages and tickets to write: the chosen epics, technical stories and sub-tasks, with their parents (empty = all)', false),
         ];
     }
 
@@ -90,9 +92,14 @@ final class AgirPublisher implements PublisherInterface
         $format = (string) ($request->document['format'] ?? 'markdown');
         $model = $this->builder->build($request->document);
         $stored = $this->repository->get($request->documentId);
+        try {
+            $selection = Selection::fromOption((string) ($request->options['select'] ?? ''), $request->document);
+        } catch (\InvalidArgumentException $e) {
+            return new PublishResult('failed', [$e->getMessage()]);
+        }
 
         if ($request->dryRun) {
-            return new PublishResult('dry-run', $this->plan($model, $options));
+            return new PublishResult('dry-run', $this->plan($model, $options, $selection));
         }
         if ((string) $this->jiraToken === '') {
             return new PublishResult('failed', ['JIRA_PAT is not set. Add it to .env.local (never commit it).']);
@@ -105,6 +112,17 @@ final class AgirPublisher implements PublisherInterface
         $messages = [];
         $updates = [];
         $ticketByRef = [];
+        // the keys already in the document also name the nodes that are not written: the Blocks links need them
+        foreach ($model['epics'] as $epic) {
+            $ticketByRef[$epic['reference']] = $epic['ticket'] ?: ($ticketByRef[$epic['reference']] ?? '');
+            foreach ($epic['technicalStories'] as $ts) {
+                $ticketByRef[$ts['reference']] = $ts['ticket'] ?: ($ticketByRef[$ts['reference']] ?? '');
+                foreach ($ts['subtasks'] as $sub) {
+                    $key = DependencyRef::subtask($ts['reference'], $sub['reference']);
+                    $ticketByRef[$key] = $sub['ticket'] ?: ($ticketByRef[$key] ?? '');
+                }
+            }
+        }
         try {
             $auth = new AgirAuthenticator($this->session, $this->confluenceOrigin);
             $auth->ensureLoggedIn(static function (string $instruction) use (&$messages): void {
@@ -120,6 +138,10 @@ final class AgirPublisher implements PublisherInterface
             $tsBase = $cloner->fetchBody((string) ($request->options['refTsPageId'] ?? '3399544715'));
 
             foreach ($model['epics'] as $e => $epic) {
+                if (!$selection->includes("/epics/$e")) {
+                    $messages[] = sprintf('%s: not selected, skipped', $epic['displayTitle']);
+                    continue;
+                }
                 $epicKey = $this->ensureTicket($sync, 'epic', $epic, $options, '', "/epics/$e", $updates, $messages);
                 $ticketByRef[$epic['reference']] = $epicKey;
 
@@ -135,6 +157,10 @@ final class AgirPublisher implements PublisherInterface
                 );
 
                 foreach ($epic['technicalStories'] as $t => $ts) {
+                    if (!$selection->includes("/epics/$e/technicalStories/$t")) {
+                        $messages[] = sprintf('%s: not selected, skipped', $ts['displayTitle']);
+                        continue;
+                    }
                     $prefix = sprintf('epic%d-ts%d', $e + 1, $t + 1);
                     $tsKey = $this->ensureTicket($sync, 'story', $ts, $options, $epicKey, "/epics/$e/technicalStories/$t", $updates, $messages);
                     $ticketByRef[$ts['reference']] = $tsKey;
@@ -158,6 +184,10 @@ final class AgirPublisher implements PublisherInterface
 
                     foreach ($ts['subtasks'] as $s => $sub) {
                         $path = "/epics/$e/technicalStories/$t/subtasks/$s";
+                        if (!$selection->includes($path)) {
+                            $messages[] = sprintf('%s: not selected, skipped', $sub['displayTitle']);
+                            continue;
+                        }
                         $subKey = $this->ensureTicket($sync, 'sub', $sub, $options, $tsKey, $path, $updates, $messages);
                         $ticketByRef[DependencyRef::subtask($ts['reference'], $sub['reference'])] = $subKey;
                         $files = $this->diagrams->collect($sub['diagrams'], $prefix.'-st'.($s + 1));
@@ -267,15 +297,15 @@ final class AgirPublisher implements PublisherInterface
      *
      * @return list<string>
      */
-    private function plan(array $model, JiraSyncOptions $options): array
+    private function plan(array $model, JiraSyncOptions $options, Selection $selection): array
     {
         $lines = [];
-        foreach ($model['epics'] as $epic) {
-            $lines[] = sprintf('%s: %s, page %s', $epic['displayTitle'], $epic['ticket'] ? 'Jira known' : 'would create Jira epic', $epic['pageLink'] ? 'would update' : 'would create');
-            foreach ($epic['technicalStories'] as $ts) {
-                $lines[] = sprintf('  %s: %s, page %s', $ts['displayTitle'], $ts['ticket'] ? 'Jira known' : 'would create Jira story', $ts['pageLink'] ? 'would update' : 'would create');
-                foreach ($ts['subtasks'] as $sub) {
-                    $lines[] = sprintf('    %s: %s, page %s', $sub['displayTitle'], $sub['ticket'] ? 'Jira known' : 'would create sub-task', $sub['pageLink'] ? 'would update' : 'would create');
+        foreach ($model['epics'] as $e => $epic) {
+            $lines[] = $this->planLine($selection, "/epics/$e", $epic['displayTitle'], $epic, 'Jira epic', 0);
+            foreach ($epic['technicalStories'] as $t => $ts) {
+                $lines[] = $this->planLine($selection, "/epics/$e/technicalStories/$t", $ts['displayTitle'], $ts, 'Jira story', 1);
+                foreach ($ts['subtasks'] as $s => $sub) {
+                    $lines[] = $this->planLine($selection, "/epics/$e/technicalStories/$t/subtasks/$s", $sub['displayTitle'], $sub, 'sub-task', 2);
                 }
             }
         }
@@ -283,6 +313,22 @@ final class AgirPublisher implements PublisherInterface
         $lines[] = sprintf('Jira projects %s / %s, fix version %s', $options->epicProject, $options->storyProject, $options->fixVersion ?? '-');
 
         return $lines;
+    }
+
+    /**
+     * One line of the dry run: what is written for the node, or that it is skipped.
+     *
+     * @param array<string, mixed> $node
+     */
+    private function planLine(Selection $selection, string $path, string $title, array $node, string $kind, int $depth): string
+    {
+        $indent = str_repeat('  ', $depth);
+        if (!$selection->includes($path)) {
+            return sprintf('%s%s: not selected, skipped', $indent, $title);
+        }
+        $what = ($node['ticket'] ?? '') !== '' ? 'Jira known' : 'would create '.$kind;
+
+        return sprintf('%s%s: %s, page %s', $indent, $title, $what, ($node['pageLink'] ?? '') !== '' ? 'would update' : 'would create');
     }
 
     /**

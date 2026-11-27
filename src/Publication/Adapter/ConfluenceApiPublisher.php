@@ -14,6 +14,7 @@ use App\Publication\OptionDefinition;
 use App\Publication\PublisherInterface;
 use App\Publication\PublishRequest;
 use App\Publication\PublishResult;
+use App\Publication\Selection;
 use App\Render\DocumentModelBuilder;
 use App\Storage\TaRepositoryInterface;
 
@@ -50,6 +51,7 @@ final class ConfluenceApiPublisher implements PublisherInterface
             new OptionDefinition('space', 'Confluence space key (e.g. CFDITS)', true),
             new OptionDefinition('rootPage', 'Root page: URL or page id under which the tree is written', true),
             new OptionDefinition('baseUrl', 'Confluence base URL', false, $this->confluenceBaseUrl),
+            new OptionDefinition('select', 'Pages to write: the chosen epics, technical stories and sub-tasks, with their parents (empty = all)', false),
         ];
     }
 
@@ -73,16 +75,33 @@ final class ConfluenceApiPublisher implements PublisherInterface
         $model = $this->builder->build($request->document);
         $messages = [];
         $updates = [];
+        try {
+            $selection = Selection::fromOption((string) ($request->options['select'] ?? ''), $request->document);
+        } catch (\InvalidArgumentException $e) {
+            return new PublishResult('failed', [$e->getMessage()]);
+        }
 
         try {
             foreach ($model['epics'] as $e => $epic) {
+                if (!$selection->includes("/epics/$e")) {
+                    $messages[] = sprintf('%s: not selected, skipped', $epic['displayTitle']);
+                    continue;
+                }
                 $epicPage = $this->publishNode($pages, $request->dryRun, $space, $rootId, $epic, $this->diagrams->collect($epic['diagrams'], "epic".($e + 1)), $format, ['epicTicket' => $epic['ticket']], $messages);
                 $updates["/epics/$e"] = ['pageLink' => $epicPage['url']];
                 foreach ($epic['technicalStories'] as $t => $ts) {
+                    if (!$selection->includes("/epics/$e/technicalStories/$t")) {
+                        $messages[] = sprintf('%s: not selected, skipped', $ts['displayTitle']);
+                        continue;
+                    }
                     $prefix = sprintf('epic%d-ts%d', $e + 1, $t + 1);
                     $tsPage = $this->publishNode($pages, $request->dryRun, $space, $epicPage['id'] ?? '', $ts, $this->diagrams->collect($ts['diagrams'], $prefix), $format, ['epicTicket' => $epic['ticket']], $messages);
                     $updates["/epics/$e/technicalStories/$t"] = ['pageLink' => $tsPage['url']];
                     foreach ($ts['subtasks'] as $s => $sub) {
+                        if (!$selection->includes("/epics/$e/technicalStories/$t/subtasks/$s")) {
+                            $messages[] = sprintf('%s: not selected, skipped', $sub['displayTitle']);
+                            continue;
+                        }
                         $subPrefix = sprintf('%s-st%d', $prefix, $s + 1);
                         $subPage = $this->publishNode($pages, $request->dryRun, $space, $tsPage['id'] ?? '', $sub, $this->diagrams->collect($sub['diagrams'], $subPrefix), $format, ['tsTitle' => $ts['displayTitle'], 'tsTicket' => $ts['ticket']], $messages);
                         $updates["/epics/$e/technicalStories/$t/subtasks/$s"] = ['pageLink' => $subPage['url']];
