@@ -167,6 +167,8 @@ curl -X POST -H 'Content-Type: application/json' --data-binary @docs/ta-writer.d
 
 ## Publishing
 
+The contents (sommaires) list the epics, the technical stories and their sub-tasks, in the Markdown, the PDF and the epic pages of the Confluence export.
+
 ```sh
 make publish d=20261123_ta-writer f=markdown
 docker compose run --rm php php bin/console app:ta:publish 20261123_ta-writer --format=json --option withSchema=no

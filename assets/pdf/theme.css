@@ -88,3 +88,7 @@ ul.dependencies li { margin-bottom: 4pt; }
 
 /* the context summary, above the What */
 .lead { font-style: italic; color: #475569; margin: 2pt 0 6pt 0; font-size: 9pt; }
+
+/* contents: the sub-tasks, under their technical story (mPDF level 2) */
+.mpdf_toc_level_2 { margin-left: 24pt; }
+.mpdf_toc_t_level_2 { font-size: 8pt; color: #334155; }

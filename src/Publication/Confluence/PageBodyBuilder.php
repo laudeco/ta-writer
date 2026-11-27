@@ -34,7 +34,8 @@ final class PageBodyBuilder
             $out .= $this->resources($us['resources'], $format);
             $out .= $this->diagrams($us['diagrams'], $files);
         }
-        $out .= '<h2>Technical stories</h2><ac:structured-macro ac:name="children" ac:schema-version="2"><ac:parameter ac:name="depth">1</ac:parameter></ac:structured-macro>';
+        // the technical stories and, under each of them, its sub-tasks (depth 2)
+        $out .= '<h2>Technical stories and sub-tasks</h2><ac:structured-macro ac:name="children" ac:schema-version="2"><ac:parameter ac:name="depth">2</ac:parameter></ac:structured-macro>';
 
         return $out;
     }
