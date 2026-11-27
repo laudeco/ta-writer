@@ -7,9 +7,13 @@ namespace App\Browser;
 use HeadlessChromium\Browser;
 use HeadlessChromium\BrowserFactory;
 use HeadlessChromium\Page;
+use Symfony\Component\Process\Process;
 
 /**
  * Chrome started and driven from PHP (chrome-php/chrome, DevTools protocol), with a profile kept on disk.
+ *
+ * The login window (headed) needs a display: when the display is not running, it is started first (docker/php/novnc.sh),
+ * and Chrome is given its DISPLAY explicitly.
  */
 final class ChromeSession implements BrowserSessionInterface
 {
@@ -19,6 +23,7 @@ final class ChromeSession implements BrowserSessionInterface
     public function __construct(
         private readonly string $profileDir,
         private readonly string $chromeBinary,
+        private readonly string $display = ':99',
     ) {
     }
 
@@ -29,16 +34,59 @@ final class ChromeSession implements BrowserSessionInterface
             throw new \RuntimeException(sprintf('Cannot create the browser profile %s', $this->profileDir));
         }
 
-        $factory = new BrowserFactory($this->chromeBinary);
-        $this->browser = $factory->createBrowser([
+        $options = [
             'headless' => $headless,
             'noSandbox' => true,
             'userDataDir' => $this->profileDir,
             'windowSize' => [1440, 900],
             'startupTimeout' => 60,
             'customFlags' => ['--disable-gpu', '--disable-dev-shm-usage'],
-        ]);
+        ];
+        if ($headless) {
+            $this->browser = (new BrowserFactory($this->chromeBinary))->createBrowser($options);
+            $this->page = null;
+
+            return;
+        }
+
+        $this->ensureDisplay();
+        // the environment is given whole to Chrome: DISPLAY added to the one the process already has
+        $options['envVariables'] = ['DISPLAY' => $this->display] + getenv();
+        try {
+            $this->browser = (new BrowserFactory($this->chromeBinary))->createBrowser($options);
+        } catch (\Throwable $e) {
+            throw new NotAuthenticatedException(sprintf(
+                "La fenêtre de connexion AGIR n'a pas pu s'ouvrir sur l'écran %s (%s). Lancez « make login-browser », ouvrez http://127.0.0.1:6080/vnc.html, puis relancez. Rien n'a été écrit.",
+                $this->display,
+                $e->getMessage(),
+            ), 0, $e);
+        }
         $this->page = null;
+    }
+
+    /**
+     * Starts the virtual display and its noVNC viewer when they are not running yet, and waits for the display socket.
+     */
+    private function ensureDisplay(): void
+    {
+        $socket = '/tmp/.X11-unix/X'.ltrim($this->display, ':');
+        if (file_exists($socket)) {
+            return;
+        }
+
+        // the script runs detached (its servers outlive this request); the variable is set on its command line
+        Process::fromShellCommandline(sprintf('AGIR_DISPLAY=%s novnc.sh >/dev/null 2>&1 &', escapeshellarg($this->display)))->run();
+
+        $deadline = microtime(true) + 10;
+        while (!file_exists($socket)) {
+            if (microtime(true) > $deadline) {
+                throw new NotAuthenticatedException(sprintf(
+                    "L'écran virtuel %s ne démarre pas (novnc.sh introuvable ou Xvfb en échec). Lancez « make login-browser » dans le conteneur php, puis relancez.",
+                    $this->display,
+                ));
+            }
+            usleep(200000);
+        }
     }
 
     public function open(string $url): void

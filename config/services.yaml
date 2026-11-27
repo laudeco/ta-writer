@@ -65,6 +65,7 @@ services:
         arguments:
             $profileDir: '%app.profile_dir%'
             $chromeBinary: '%env(CHROME_BIN)%'
+            $display: '%env(AGIR_DISPLAY)%'
 
     # public: the integration tests fetch these from the kernel container
     App\Storage\JsonFileTaRepository:
