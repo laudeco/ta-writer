@@ -99,7 +99,7 @@ final class AgirPublisher implements PublisherInterface
         }
 
         if ($request->dryRun) {
-            return new PublishResult('dry-run', $this->plan($model, $options, $selection));
+            return new PublishResult('dry-run', Selection::writtenOnly($this->plan($model, $options, $selection)));
         }
         if ((string) $this->jiraToken === '') {
             return new PublishResult('failed', ['Jira token missing: add JIRA_PAT to .env.local, then publish again. Nothing was written.']);

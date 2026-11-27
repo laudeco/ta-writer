@@ -124,7 +124,7 @@ final class ConfluenceApiPublisher implements PublisherInterface
             }
         }
 
-        return new PublishResult($request->dryRun ? 'dry-run' : 'done', $messages);
+        return new PublishResult($request->dryRun ? 'dry-run' : 'done', $request->dryRun ? Selection::writtenOnly($messages) : $messages);
     }
 
     /**

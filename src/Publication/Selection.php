@@ -125,4 +125,22 @@ final class Selection
 
         return count($segments) >= 2 && count($segments) % 2 === 0;
     }
+
+    /**
+     * The lines of a dry run, without the nodes that are not selected: they are counted in one line instead.
+     *
+     * @param list<string> $lines
+     *
+     * @return list<string>
+     */
+    public static function writtenOnly(array $lines): array
+    {
+        $kept = array_values(array_filter($lines, static fn (string $line): bool => !str_contains($line, 'not selected, skipped')));
+        $skipped = count($lines) - count($kept);
+        if ($skipped > 0) {
+            $kept[] = sprintf('%d not selected: not written', $skipped);
+        }
+
+        return $kept;
+    }
 }
