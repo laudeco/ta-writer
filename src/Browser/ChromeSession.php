@@ -19,6 +19,7 @@ final class ChromeSession implements BrowserSessionInterface
 {
     private ?Browser $browser = null;
     private ?Page $page = null;
+    private ?string $openedUrl = null;
 
     public function __construct(
         private readonly string $profileDir,
@@ -95,8 +96,15 @@ final class ChromeSession implements BrowserSessionInterface
         if ($this->browser === null) {
             throw new \LogicException('The browser is not started.');
         }
-        $this->page = $this->browser->createPage();
+        // one page for the whole run: a request on the same address reuses it, without a new tab and a new navigation
+        if ($this->page === null) {
+            $this->page = $this->browser->createPage();
+        }
+        if ($this->openedUrl === $url) {
+            return;
+        }
         $this->page->navigate($url)->waitForNavigation(Page::DOM_CONTENT_LOADED, 60000);
+        $this->openedUrl = $url;
     }
 
     public function evaluate(string $expression): mixed
@@ -113,6 +121,7 @@ final class ChromeSession implements BrowserSessionInterface
         $this->browser?->close();
         $this->browser = null;
         $this->page = null;
+        $this->openedUrl = null;
     }
 
     /**
