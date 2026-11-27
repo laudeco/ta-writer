@@ -1,3 +1,23 @@
+// While a dry run or a publication is running, its button says so and cannot be pressed twice (the page reloads when the
+// answer comes back). It runs on every publish page, with or without a tree.
+(function () {
+    'use strict';
+
+    document.querySelectorAll('form[action$="/publish"]').forEach(function (form) {
+        form.addEventListener('submit', function (event) {
+            var button = event.submitter;
+            if (!button) {
+                return;
+            }
+            // after the browser has read the form: the button still sends its own name and value
+            setTimeout(function () {
+                button.disabled = true;
+                button.textContent = button.getAttribute('data-busy') || 'Publishing…';
+            }, 0);
+        });
+    });
+})();
+
 // Choice of the pages to write in a publication. The value sent is the chosen paths (a sub-task is /epics/0/technicalStories/1/
 // subtasks/2); an empty value is everything. A chosen node locks its parents: they are written with it, and are shown as such.
 (function () {

@@ -51,7 +51,7 @@ final class ConfluenceApiPublisher implements PublisherInterface
             new OptionDefinition('space', 'Confluence space key (e.g. CFDITS)', true),
             new OptionDefinition('rootPage', 'Root page: URL or page id under which the tree is written', true),
             new OptionDefinition('baseUrl', 'Confluence base URL', false, $this->confluenceBaseUrl),
-            new OptionDefinition('select', 'Pages to write: the chosen epics, technical stories and sub-tasks, with their parents (empty = all)', false),
+            new OptionDefinition('select', 'Pages to write (empty = all)', false),
         ];
     }
 
@@ -65,7 +65,7 @@ final class ConfluenceApiPublisher implements PublisherInterface
         }
         // a dry run reads the pages too, so it needs the token as well
         if ((string) $this->confluenceToken === '') {
-            return new PublishResult('failed', ['CONFLUENCE_PAT is not set. Add it to .env.local (never commit it).']);
+            return new PublishResult('failed', ['Confluence token missing: add CONFLUENCE_PAT to .env.local, then publish again. Nothing was written.']);
         }
 
         $client = new HttpConfluenceClient($baseUrl, (string) $this->confluenceToken);

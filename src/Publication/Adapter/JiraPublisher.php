@@ -68,7 +68,7 @@ final class JiraPublisher implements PublisherInterface
             new OptionDefinition('subtaskType', 'Issue type of a sub-task', false, 'Sub-task'),
             new OptionDefinition('epicLinkField', 'Custom field that links a story to its epic', false, 'customfield_10000'),
             new OptionDefinition('epicNameField', 'Custom field "Epic Name", when the project requires it (empty = not sent)', false),
-            new OptionDefinition('select', 'Tickets to write: the chosen epics, technical stories and sub-tasks, with their parents (empty = all)', false),
+            new OptionDefinition('select', 'Tickets to write (empty = all)', false),
         ];
     }
 
@@ -87,11 +87,11 @@ final class JiraPublisher implements PublisherInterface
             return new PublishResult('dry-run', $this->plan($model, $options, $selection));
         }
         if ((string) $this->jiraToken === '') {
-            return new PublishResult('failed', ['JIRA_PAT is not set. Add it to .env.local (never commit it).']);
+            return new PublishResult('failed', ['Jira token missing: add JIRA_PAT to .env.local, then publish again. Nothing was written.']);
         }
         $jira = new JiraClient($this->jiraBaseUrl, (string) $this->jiraToken, $this->http);
         if (!$jira->checkToken()) {
-            return new PublishResult('failed', ['Jira rejected the token (JIRA_PAT). Nothing was written.']);
+            return new PublishResult('failed', ['Jira refused the token: check JIRA_PAT in .env.local (it may have expired). Nothing was written.']);
         }
 
         $format = (string) ($model['format'] ?? 'markdown');

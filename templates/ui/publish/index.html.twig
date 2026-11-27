@@ -30,7 +30,13 @@
                 <input type="hidden" name="format" value="{{ format }}">
                 {% for name, answer in answers %}<input type="hidden" name="options[{{ name }}]" value="{{ answer }}">{% endfor %}
                 <input type="hidden" name="confirm" value="1">
-                <button type="submit" class="primary">Confirm and publish as {{ format }}</button>
+                {% if format in ['confluence', 'agir'] %}
+                    <button type="submit" class="primary" data-busy="Publishing…">Confirm: write {{ scope.pages }} {{ scope.pages == 1 ? 'page' : 'pages' }} to Confluence space {{ scope.space }}{% if scope.root %} under {{ scope.root }}{% endif %}</button>
+                {% elseif format == 'jira' %}
+                    <button type="submit" class="primary">Confirm: write {{ scope.pages }} {{ scope.pages == 1 ? 'ticket' : 'tickets' }} to Jira</button>
+                {% else %}
+                    <button type="submit" class="primary">Confirm and publish as {{ format }}</button>
+                {% endif %}
             </form>
         {% endif %}
     </section>
@@ -63,13 +69,13 @@
                     <div class="field selection" data-selection>
                         <span>{{ option.label }}</span>
                         <input type="hidden" name="options[select]" value="{{ answers.select ?? '' }}" data-selection-value>
-                        <label class="sel-all"><input type="checkbox" data-selection-all checked> Everything</label>
+                        <label class="sel-all"><input type="checkbox" data-selection-all checked> All pages</label>
                         <div class="sel-tree" role="group" aria-label="Pages to write">
                             {% for row in tree %}
-                                <div class="sel-row" style="padding-left: {{ row.depth * 18 }}px">
-                                    <label><input type="checkbox" data-selection-node data-path="{{ row.path }}" data-parent="{{ row.parent }}"> {{ row.label }}</label>
-                                    <button type="button" class="small ghost" data-selection-children="{{ row.path }}" title="Choose this node and everything under it">with children</button>
+                                <div class="sel-row depth-{{ row.depth }}">
+                                    <label class="sel-label"><input type="checkbox" data-selection-node data-path="{{ row.path }}" data-parent="{{ row.parent }}"> <span>{{ row.label }}</span></label>
                                     <span class="sel-state" data-selection-state="{{ row.path }}"></span>
+                                    <button type="button" class="small ghost sel-all-below" data-selection-children="{{ row.path }}" aria-label="Choose {{ row.label }} and everything under it" title="Choose this and everything under it">↓ all</button>
                                 </div>
                             {% else %}
                                 <p class="muted">No epic yet.</p>
@@ -78,16 +84,17 @@
                         <small class="muted">A chosen page is written with its parents, which are always written with it.</small>
                     </div>
                 {% else %}
-                <label class="field">
-                    <span>{{ option.label }}{% if option.required %} <span class="req">*</span>{% endif %}</span>
-                    <input type="text" name="options[{{ option.name }}]" value="{{ answers[option.name] ?? option.default ?? '' }}"{% if option.required %} required{% endif %}>
-                </label>
+                    <label class="field">
+                        <span>{{ option.label }}{% if option.required %} <span class="req">*</span>{% endif %}</span>
+                        <input type="text" name="options[{{ option.name }}]" value="{{ answers[option.name] ?? option.default ?? '' }}"{% if option.required %} required{% endif %}>
+                    </label>
                 {% endif %}
             {% else %}
                 <p class="muted">No option for this format.</p>
             {% endfor %}
+            <p class="help">Tokens are read from .env.local, never from this page: CONFLUENCE_PAT for Confluence and AGIR, JIRA_PAT for Jira. The README explains how to create them.</p>
             <div class="toolbar" style="margin-top:6px">
-                <button type="submit" name="dry" value="1">Dry run</button>
+                <button type="submit" name="dry" value="1" data-busy="Preparing the dry run…">Dry run</button>
                 <span class="muted small">Shows what would be written. Nothing is written.</span>
             </div>
         </form>

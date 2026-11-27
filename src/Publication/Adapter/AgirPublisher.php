@@ -73,7 +73,7 @@ final class AgirPublisher implements PublisherInterface
             new OptionDefinition('analystUserKey', 'Technical Analyst userkey (32 hex, from the AGIR user profile)', false),
             new OptionDefinition('refEpicPageId', 'Reference page of an epic (its body and cells are cloned)', false, '3398621794'),
             new OptionDefinition('refTsPageId', 'Reference page of a technical story (its body and cells are cloned)', false, '3399544715'),
-            new OptionDefinition('select', 'Pages and tickets to write: the chosen epics, technical stories and sub-tasks, with their parents (empty = all)', false),
+            new OptionDefinition('select', 'Pages and tickets to write (empty = all)', false),
         ];
     }
 
@@ -102,11 +102,11 @@ final class AgirPublisher implements PublisherInterface
             return new PublishResult('dry-run', $this->plan($model, $options, $selection));
         }
         if ((string) $this->jiraToken === '') {
-            return new PublishResult('failed', ['JIRA_PAT is not set. Add it to .env.local (never commit it).']);
+            return new PublishResult('failed', ['Jira token missing: add JIRA_PAT to .env.local, then publish again. Nothing was written.']);
         }
         $jira = new JiraClient($this->jiraBaseUrl, (string) $this->jiraToken);
         if (!$jira->checkToken()) {
-            return new PublishResult('failed', ['Jira rejected the token (JIRA_PAT). Nothing was written.']);
+            return new PublishResult('failed', ['Jira refused the token: check JIRA_PAT in .env.local (it may have expired). Nothing was written.']);
         }
 
         $messages = [];

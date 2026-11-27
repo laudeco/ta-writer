@@ -7,6 +7,7 @@ namespace App\Ui\Controller;
 use App\Publication\PublicationService;
 use App\Publication\PublisherRegistry;
 use App\Publication\PublishResult;
+use App\Publication\Selection;
 use App\Storage\TaRepositoryInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -50,6 +51,27 @@ final class PublishUiController extends AbstractController
         }
 
         return $this->page($id, $format, $answers, $result, $result->status === 'failed' ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK);
+    }
+
+    /**
+     * What a remote publication is about to write, said before it is confirmed: the number of pages, the space and the root.
+     *
+     * @param array<string, mixed>                                     $document
+     * @param list<array{path: string, label: string, depth: int, parent: string}> $tree
+     * @param array<string, string>                                    $answers
+     *
+     * @return array{pages: int, space: string, root: string}
+     */
+    private function scope(array $document, array $tree, array $answers): array
+    {
+        try {
+            $selection = Selection::fromOption((string) ($answers['select'] ?? ''), $document);
+        } catch (\InvalidArgumentException) {
+            $selection = Selection::all();
+        }
+        $pages = count(array_filter($tree, static fn (array $row): bool => $selection->includes($row['path'])));
+
+        return ['pages' => $pages, 'space' => (string) ($answers['space'] ?? ''), 'root' => (string) ($answers['rootPage'] ?? '')];
     }
 
     /**
@@ -104,8 +126,12 @@ final class PublishUiController extends AbstractController
         }
         $options = $this->service->optionsFor($format);
 
+        $document = $this->repository->get($id)->data;
+        $tree = $this->tree($document);
+
         return $this->render('ui/publish/index.html.twig', [
-            'tree' => $this->tree($this->repository->get($id)->data),
+            'tree' => $tree,
+            'scope' => $this->scope($document, $tree, $answers),
             'id' => $id,
             'format' => $format,
             'formats' => $formats,

@@ -211,7 +211,7 @@ final class JiraPublisherTest extends TestCase
         $result = $this->publisher($http)->publish($this->request(false, $this->document()));
 
         self::assertSame('failed', $result->status);
-        self::assertStringContainsString('rejected the token', implode("\n", $result->messages));
+        self::assertStringContainsString('refused the token', implode("\n", $result->messages));
         self::assertStringNotContainsString('secret-token', implode("\n", $result->messages));
     }
 
