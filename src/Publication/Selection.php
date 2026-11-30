@@ -66,6 +66,16 @@ final class Selection
     }
 
     /**
+     * The paths chosen, as written by the user (the parents are not listed: they follow from them).
+     *
+     * @return list<string>
+     */
+    public function chosenPaths(): array
+    {
+        return array_map('strval', array_keys($this->chosen));
+    }
+
+    /**
      * Whether the node is written: chosen, or a parent of a chosen node.
      */
     public function includes(string $path): bool

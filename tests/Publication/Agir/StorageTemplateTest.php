@@ -4,21 +4,19 @@ declare(strict_types=1);
 
 namespace App\Tests\Publication\Agir;
 
-use App\Publication\Agir\ReferencePageCloner;
-use App\Publication\Confluence\ConfluenceResponse;
-use App\Tests\Publication\Confluence\FakeConfluenceClient;
+use App\Publication\Agir\StorageTemplate;
 use PHPUnit\Framework\TestCase;
 
-final class ReferencePageClonerTest extends TestCase
+final class StorageTemplateTest extends TestCase
 {
     private function fixture(string $name): string
     {
         return (string) file_get_contents(__DIR__.'/../../fixtures/'.$name);
     }
 
-    private function cloner(): ReferencePageCloner
+    private function cloner(): StorageTemplate
     {
-        return new ReferencePageCloner(new FakeConfluenceClient(static fn (): ConfluenceResponse => new ConfluenceResponse(404, null)));
+        return new StorageTemplate();
     }
 
     private function cell(string $storage, string $label): string
@@ -59,9 +57,26 @@ final class ReferencePageClonerTest extends TestCase
         self::assertSame('Added.', $this->cell($out, 'Context'));
     }
 
-    public function testNotWellFormedStorageIsRefused(): void
+    public function testEditorStorageThatIsNotWellFormedXmlIsAccepted(): void
     {
-        $this->expectException(\RuntimeException::class);
-        $this->cloner()->apply('<table><tr><th>x</td></table>', []);
+        // the editor writes void tags unclosed (<img>, <br>): the body is read as HTML, not as XML
+        $out = $this->cloner()->apply('<table><tr><th>Context</th><td>old<br></td></tr></table><p><img src="a.png"></p>', ['Context' => 'new']);
+
+        self::assertStringContainsString('<td>new</td>', $out);
+        self::assertStringContainsString('<img src="a.png"', $out);
     }
+
+    public function testRowsTheNodeDoesNotFillAreClearedExceptKeptOnes(): void
+    {
+        $storage = '<table><tr><th>Context</th><td>old</td></tr><tr><th>Analyst</th><td>someone else</td></tr>'
+            .'<tr><th>Sub-Tasks</th><td>macro</td></tr></table>';
+
+        $out = $this->cloner()->apply($storage, ['Context' => 'new']);
+
+        self::assertStringContainsString('<td>new</td>', $out);
+        self::assertStringContainsString('<td>-</td>', $out, 'the analyst of the template is cleared');
+        self::assertStringNotContainsString('someone else', $out);
+        self::assertStringContainsString('<td>macro</td>', $out, 'Sub-Tasks is kept');
+    }
+
 }

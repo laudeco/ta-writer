@@ -18,7 +18,7 @@ use Symfony\Component\Routing\Attribute\Route;
 
 /**
  * Publication page: choose the format, answer its questions, run a dry run, then confirm. Nothing is written in the
- * dry run; a confirmed run goes through the same service as the command.
+ * dry run. AGIR pages are written directly with the access token, from this page.
  */
 final class PublishUiController extends AbstractController
 {
@@ -31,10 +31,10 @@ final class PublishUiController extends AbstractController
     }
 
     /**
-     * What a publication run has done so far, polled by the publish page while the run goes on.
+     * What a publication run has done so far, polled by the publish page while the run goes on (the run answers only at its end).
      */
     #[Route('/documents/{id}/publish/progress', name: 'ui_publish_progress', methods: ['GET'])]
-    public function progress(string $id): JsonResponse
+    public function progressOf(string $id): JsonResponse
     {
         $this->repository->get($id);
 
@@ -70,9 +70,9 @@ final class PublishUiController extends AbstractController
     /**
      * What a remote publication is about to write, said before it is confirmed: the number of pages, the space and the root.
      *
-     * @param array<string, mixed>                                     $document
+     * @param array<string, mixed>                                                 $document
      * @param list<array{path: string, label: string, depth: int, parent: string}> $tree
-     * @param array<string, string>                                    $answers
+     * @param array<string, string>                                                $answers
      *
      * @return array{pages: int, space: string, root: string}
      */
@@ -130,7 +130,7 @@ final class PublishUiController extends AbstractController
     }
 
     /**
-     * @param array<string, string> $answers
+     * @param array<string, string>      $answers
      */
     private function page(string $id, string $format, array $answers, ?PublishResult $result, int $status = Response::HTTP_OK): Response
     {

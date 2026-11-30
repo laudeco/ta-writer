@@ -1,0 +1,73 @@
+# AGIR : insérer les éléments d'un TA dans une page Confluence
+
+Vérifié sur l'instance `espace.agir.orange.com`, espace `CFDITS`, avec un PAT (`CONFLUENCE_AGIR_PAT`) et des requêtes
+hors REST : `editpage.action`, `createpage.action`, `docreatepage.action`, `doeditpage.action`.
+
+## Templates
+
+| Rôle | Id | État |
+|---|---|---|
+| Epic (`<epic> - TS - E1 : WeCare`) | 3398621794 | lisible en Bearer (storage 14 205 car.) |
+| TS (`<prefix> : TS3 - CsiTicketManager`) | 3399544715 | lisible en Bearer, création/mise à jour vérifiées (spike) |
+| Sub-Task (« AN TBL Template > Sub-Task ») | **3304849414 non vérifié** (choisi par l'utilisateur) | `editpage` et `viewpage` renvoient **404** avec ce PAT, y compris sous les clés d'espace ANTBL, AN, TBL |
+
+Le template sous-tâche documenté (`skills/technical-analysis-agir-writer/references/confluence-storage.md`) n'est pas
+lisible avec le PAT : il est probablement dans l'espace « AN TBL », qui n'est pas accessible à ce compte, ou il a été
+supprimé. Les sous-tâches réelles de l'espace CFDITS (ex. 3478714035, 3528511510) ne sont pas des templates, mais
+elles montrent le rendu attendu et peuvent servir de modèle.
+
+## Format d'écriture
+
+Le formulaire de l'éditeur (`wysiwygContent`) accepte le format **éditeur**, celui que renvoie `editpage.action` et
+que l'instance relit. Le storage `ac:structured-macro` produit par `ta_to_storage.py` n'a pas été testé dans ce champ :
+ne pas le supposer sans spike.
+
+Chaque élément est écrit en format éditeur, ce que fait `App\Publication\Agir\EditorFormat` :
+
+| Élément du TA | Insertion (format éditeur) | Méthode |
+|---|---|---|
+| Panneau What / Why / Where / How | `<table class="wysiwyg-macro" data-macro-name="panel" data-macro-parameters="borderColor=…\|title=…\|titleBGColor=…\|titleColor=white" data-macro-body-type="RICH_TEXT"><tr><td class="wysiwyg-macro-body">…</td></tr></table>` | `EditorFormat::panel` |
+| Couleurs | darkgreen (Check/What), darkorange (Why), darkblue (Where/How) | constantes |
+| Code (mermaid source, SQL, JSON) | `data-macro-name="code"`, `data-macro-body-type="PLAIN_TEXT"`, `<pre>` échappé | `EditorFormat::code` |
+| Avertissement (`>` du TA) | `data-macro-name="warning"`, corps RICH_TEXT | `EditorFormat::warning` |
+| Jira issue | `<p><img class="editor-inline-macro" src="/plugins/servlet/confluence/placeholder/macro?definition=BASE64('{jira:key=KEY}')&amp;locale=en_GB" data-macro-name="jira" data-macro-parameters="key=KEY\|server=JIRA for Orange\|serverId=1f6f788c-…" /></p>` | `EditorFormat::jira` |
+| Statut de page | même principe, definition = BASE64('{pagestatus}'), sans paramètres | `EditorFormat::pageStatus` |
+| Lien vers une page | `<a class="confluence-link" href="/spaces/CFDITS/pages/ID/Titre+avec+plus" data-linked-resource-id="ID" data-linked-resource-type="page" data-linked-resource-default-alias="Titre" data-base-url="…">Titre</a>`. **Sans les `data-linked-resource-*`, l'instance réécrit le lien vers la page en cours d'édition** (constaté en test). | `EditorFormat::pageLink` |
+| Tableau SQL (IF/THEN, Key/Value, …) | `<table class="wrapped confluenceTable"><tbody>` avec `<th class="confluenceTh">` puis `<td class="confluenceTd">` | `EditorFormat::table` |
+| Ligne de détail (Name, Context, Point…) | `<tr><th class="confluenceTh">Libellé</th><td class="confluenceTd">…</td></tr>` | `EditorFormat::row` |
+| Image (diagramme mermaid) | `<img src="/download/attachments/PAGE/fichier.png?version=1&amp;api=v2" />`, **le fichier doit être attaché à la page** | `EditorFormat::attachedImage` |
+| Texte | `<p>…</p>`, texte échappé | `EditorFormat::paragraph` |
+
+Règles :
+- Un texte est toujours échappé (`&`, `<`, `>`). Le champ `wysiwygContent` est du HTML, pas du texte brut.
+- La **définition** d'une macro sans corps (jira, pagestatus) est son markup wiki encodé en base64. Sans elle,
+  l'éditeur n'affiche pas la macro.
+- Les macros à corps (panel, code, warning) n'ont pas de placeholder de définition : le titre de leur en-tête est
+  généré par le serveur.
+- Une image doit être attachée à la page avant d'être référencée. L'upload d'attachement hors REST
+  (`doattachfile.action`) **n'est pas encore testé**.
+
+## Écriture
+
+`App\Publication\Confluence\AgirActionClient` :
+- `editorPage($id)` : lit `wysiwygTextarea` et les champs de `editpageform` (GET `editpage.action`).
+- `createChild($space, $parentId, $parentTitle, $title, $storage)` : GET `createpage.action`, puis POST
+  `docreatepage.action` avec les champs cachés. Le `pageId` vient de l'en-tête `Location` de la réponse 302.
+- `update($id, $storage, $comment)` : relit les champs de `editpageform`, puis POST `doeditpage.action`.
+
+Un écrit ne suit jamais sa redirection. Un 401 ou 403 lève une erreur de jeton.
+
+## Vérifié sur l'instance
+
+Test du 2026-11-30 sur la page de test `3536716608` (sous 3533407796), mise à jour par `AgirActionClient::update`
+avec un élément de chaque type. Relecture : panneau What (darkgreen) et Why (darkorange), code SQL échappé,
+warning, macro Jira (clé conservée), macro pagestatus, lien vers la page TS 3399544715, tableau d'en-têtes.
+Le texte est relu tel qu'écrit. Le seul élément corrigé pendant le test est le lien de page (voir ci-dessus).
+
+## Points ouverts
+
+1. **Template sous-tâche 3304849414** : non accessible avec le PAT (404). À remplacer par un id lisible, ou obtenir
+   l'accès à l'espace qui le contient.
+2. **Images et pièces jointes** : `doattachfile.action` non testé. Une image ne peut pas être référencée avant
+   son upload.
+3. **Macro warning/panel après relecture** : vérifié par la présence des paramètres, pas par un rendu visuel.

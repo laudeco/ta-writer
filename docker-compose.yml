@@ -2,6 +2,8 @@ services:
     php:
         build:
             context: ./docker/php
+        # one image for both services: the AGIR export reuses the one the stack built
+        image: ta-writer-php
         working_dir: /app
         user: "${USERID:-1000}:${GROUPID:-1000}"
         environment:
@@ -12,7 +14,21 @@ services:
         volumes:
             - .:/app
         ports:
-            # local only: the API has no authentication, and the noVNC session shows a logged-in AGIR browser
+            # local only: the API has no authentication
             - "127.0.0.1:8080:8080"
-            - "127.0.0.1:6080:6080"
         command: php -S 0.0.0.0:8080 -t public
+
+    # The AGIR export, run by scripts/publish-agir.sh: it shares the network of the host to reach the Chrome window the
+    # script opened (its remote debugging port, on 127.0.0.1). Not started with the stack: only run, for one export.
+    agir:
+        build:
+            context: ./docker/php
+        image: ta-writer-php
+        working_dir: /app
+        user: "${USERID:-1000}:${GROUPID:-1000}"
+        environment:
+            COMPOSER_HOME: /tmp/composer
+            HOME: /tmp
+        network_mode: host
+        volumes:
+            - .:/app

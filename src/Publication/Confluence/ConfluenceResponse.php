@@ -12,6 +12,8 @@ final class ConfluenceResponse
     public function __construct(
         public readonly int $status,
         public readonly ?array $body,
+        /** the text received, for a diagnosis when the body is not what was expected (a login page, an error page) */
+        public readonly string $raw = "",
     ) {
     }
 

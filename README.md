@@ -21,7 +21,7 @@ The full specification is in [`docs/ta-writer-json-ta-tool.md`](docs/ta-writer-j
 | Schema-driven web UI (form generated from the OpenAPI file, versions, restore, publication) | done |
 | PDF (mPDF, mermaid rendered to PNG by mermaid-cli) | done |
 | Confluence API (page tree, Personal Access Token) | done (live instance not verified, see below) |
-| Confluence AGIR (Chrome driven by PHP, Jira tickets, pages, Blocks links) | done (live instance not verified, see below) |
+| Confluence AGIR (pages written with the access token from the publish page; Jira tickets and Blocks links optional) | done (live instance: pages verified on a sandbox page, see below) |
 | Jira API (tickets only: epics, technical stories and sub-tasks carry their own content; no page, no browser) | done (live instance not verified, see below) |
 
 ## Requirements
@@ -65,7 +65,6 @@ docker compose down     # stops the stack
 | `make up` | Start in the background (`docker compose up -d`) |
 | `make start` | Start in the foreground, logs in the terminal |
 | `make down` | Stop the stack |
-| `make login-browser` | Open the browser used for the AGIR login, through noVNC |
 | `make console c="about"` | Run any Symfony console command |
 | `make publish d=20261123_ta-writer f=markdown` | Publish a stored analysis |
 | `make test` | Run the PHPUnit suite |
@@ -84,12 +83,10 @@ project root.
 | `TA_HISTORY_MAX` | `0` | Versions kept per analysis, `0` = all |
 | `TA_AUTOSAVE_SECONDS` | `5` | Seconds after the last change before the editor saves a new version, `0` = autosave off |
 | `MMDC_BIN` | `mmdc` | mermaid-cli, used for the diagrams of the PDF and of the Confluence pages |
-| `CHROME_BIN` | `/usr/bin/chromium` | Chrome driven for the AGIR publication |
-| `AGIR_PROFILE_DIR` | `data/chrome-profile` | Browser profile that keeps the AGIR login between runs |
-| `AGIR_DISPLAY` | `:99` | Virtual display of the AGIR login window (started by TA Writer when a login is needed) |
-| `CONFLUENCE_BASE_URL` | `https://espace.agir.orange.com` | Confluence instance |
+| `CONFLUENCE_BASE_URL` | `https://espace.agir.orange.com` | Confluence instance (AGIR included) |
 | `JIRA_BASE_URL` | `https://portail.agir.orange.com` | Jira instance |
-| `CONFLUENCE_PAT` | empty | Confluence Personal Access Token, in `.env.local` only. When set, the AGIR publication writes its pages with it too (no browser, no login window); when empty, AGIR goes through the logged-in browser |
+| `CONFLUENCE_PAT` | empty | Confluence Personal Access Token, in `.env.local` only. Used by the Confluence API publication |
+| `CONFLUENCE_AGIR_PAT` | empty | Token of the AGIR Confluence, in `.env.local` only. Used by the AGIR publication and `app:agir:create-page` |
 | `JIRA_PAT` | empty | Jira Personal Access Token, in `.env.local` only |
 | `APP_SECRET` | placeholder | Symfony secret. Change it outside your local machine |
 
@@ -174,6 +171,25 @@ The contents (sommaires) list the epics, the technical stories and their sub-tas
 separated by commas (`/epics/0`, `/epics/0/technicalStories/1`, `/epics/0/technicalStories/1/subtasks/2`). Empty means the whole document.
 A chosen node is written with its parents, always: a sub-task brings its technical story and its epic. The publication page shows the
 choice as a tree; on the command line: `--option select=/epics/0/technicalStories/1/subtasks/2`. The dry run says which nodes are skipped.
+
+### AGIR: publish from the publish page
+
+The AGIR publication writes the pages with the AGIR access token (`CONFLUENCE_AGIR_PAT` in `.env.local`), through the page
+editor: no browser, no export file, no script. On the publish page, choose AGIR, tick the nodes to write, answer the options,
+then:
+
+1. **Dry run.** Reads the reference pages and the root page, writes nothing, and lists what would be created or updated.
+2. **Confirm.** Writes the chosen pages in order: each page goes under its parent (epic under the root page, technical story
+   under its epic page, subtask under its technical story page). A page is looked up by its title under its expected parent: it is updated if found, created otherwise. The link already in the analysis is ignored; the analysis gets the link of the page written.
+   Every page link is written back into the analysis as a new version, even when the run stops halfway.
+
+The box *Create the Jira tickets too* is unticked by default: then only the pages are written. Ticked, the Jira epics, stories
+and sub-tasks are created or adopted (`JIRA_PAT`), and Blocks links are made between the chosen stories.
+
+Not written by this path yet, and said in the result: diagrams and resources (attachments), the Technical Analyst (a user link)
+and the dependencies page.
+
+Setup, once: create the AGIR access token (`CONFLUENCE_AGIR_PAT`) in `.env.local`. Jira tickets need `JIRA_PAT`, only when the box is ticked.
 
 ```sh
 make publish d=20261123_ta-writer f=markdown

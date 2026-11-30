@@ -7,7 +7,7 @@ namespace App\Publication;
 final class PublishResult
 {
     /**
-     * @param 'done'|'dry-run'|'failed' $status
+     * @param 'done'|'dry-run'|'exported'|'failed' $status 'exported': the AGIR export file is written, nothing is published yet
      * @param list<string>              $messages  one line per object
      * @param list<string>              $artifacts files written (or that would be written)
      */

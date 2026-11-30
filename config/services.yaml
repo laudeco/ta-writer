@@ -6,9 +6,12 @@ parameters:
     app.authors_file: '%kernel.project_dir%/%env(TA_AUTHORS_FILE)%'
     app.autosave_seconds: '%env(int:TA_AUTOSAVE_SECONDS)%'
     app.schema_path: '%kernel.project_dir%/config/schema/document.openapi.yaml'
-    app.profile_dir: '%kernel.project_dir%/%env(AGIR_PROFILE_DIR)%'
     app.mermaid_cache: '%kernel.project_dir%/var/mermaid'
     app.pdf_temp: '%kernel.project_dir%/var/mpdf'
+    # AGIR page templates of the space: epic, technical story, subtask (the defaults of the child-page form)
+    app.agir_template_epic: '1942192145'
+    app.agir_template_technical_story: '655556613'
+    app.agir_template_subtask: '3304849414'
 
 services:
     _defaults:
@@ -40,32 +43,21 @@ services:
             # built per run from the options of the publication (they need a base URL and a token)
             - '../src/Publication/Confluence/ConfluencePagePublisher.php'
             - '../src/Publication/Confluence/HttpConfluenceClient.php'
-            - '../src/Publication/Confluence/BrowserConfluenceClient.php'
             - '../src/Publication/Confluence/PageSpec.php'
             - '../src/Publication/Confluence/PageResult.php'
             - '../src/Publication/Confluence/ConfluenceResponse.php'
             - '../src/Publication/Confluence/ConfluenceClientInterface.php'
             - '../src/Publication/Confluence/ConfluenceAuthNotSupportedException.php'
             - '../src/Publication/Confluence/ConfluenceTitleCollisionException.php'
-            - '../src/Publication/Agir/ReferencePageCloner.php'
             - '../src/Jira/JiraClient.php'
             - '../src/Jira/JiraSyncOptions.php'
             - '../src/Jira/JiraTicketSynchronizer.php'
-            - '../src/Browser/AgirAuthenticator.php'
-            - '../src/Browser/NotAuthenticatedException.php'
 
     App\Storage\TaRepositoryInterface: '@App\Storage\JsonFileTaRepository'
 
     App\Author\AuthorRepository:
         arguments:
             $path: '%app.authors_file%'
-    App\Browser\BrowserSessionInterface: '@App\Browser\ChromeSession'
-
-    App\Browser\ChromeSession:
-        arguments:
-            $profileDir: '%app.profile_dir%'
-            $chromeBinary: '%env(CHROME_BIN)%'
-            $display: '%env(AGIR_DISPLAY)%'
 
     # public: the integration tests fetch these from the kernel container
     App\Storage\JsonFileTaRepository:
@@ -124,4 +116,19 @@ services:
             $confluenceOrigin: '%env(CONFLUENCE_BASE_URL)%'
             $jiraBaseUrl: '%env(JIRA_BASE_URL)%'
             $jiraToken: '%env(default::JIRA_PAT)%'
-            $confluenceToken: '%env(default::CONFLUENCE_PAT)%'
+
+    # AGIR pages through the editor forms, with the Personal Access Token (no browser)
+    App\Publication\Confluence\AgirActionClient:
+        arguments:
+            $baseUrl: '%env(CONFLUENCE_BASE_URL)%'
+            $token: '%env(default::CONFLUENCE_AGIR_PAT)%'
+
+    App\Publication\Agir\AgirTemplates:
+        arguments:
+            $epic: '%app.agir_template_epic%'
+            $technicalStory: '%app.agir_template_technical_story%'
+            $subtask: '%app.agir_template_subtask%'
+
+    App\Publication\Agir\AgirChildPage:
+        arguments:
+            $baseUrl: '%env(CONFLUENCE_BASE_URL)%'

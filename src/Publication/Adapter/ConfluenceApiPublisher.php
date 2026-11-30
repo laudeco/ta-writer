@@ -73,8 +73,17 @@ final class ConfluenceApiPublisher implements PublisherInterface
         $format = (string) ($request->document['format'] ?? 'markdown');
         $stored = $this->repository->get($request->documentId);
         $model = $this->builder->build($request->document);
+        /** @var list<string> $messages */
         $messages = [];
         $updates = [];
+        // the lines of the run so far go to the progress of the run, in order
+        $flushed = 0;
+        $flush = function () use (&$messages, &$flushed, $request): void {
+            foreach (array_slice($messages, $flushed) as $line) {
+                $request->report($line);
+            }
+            $flushed = count($messages);
+        };
         try {
             $selection = Selection::fromOption((string) ($request->options['select'] ?? ''), $request->document);
         } catch (\InvalidArgumentException $e) {
@@ -83,6 +92,7 @@ final class ConfluenceApiPublisher implements PublisherInterface
 
         try {
             foreach ($model['epics'] as $e => $epic) {
+                $flush();
                 if (!$selection->includes("/epics/$e")) {
                     $messages[] = sprintf('%s: not selected, skipped', $epic['displayTitle']);
                     continue;
@@ -90,6 +100,7 @@ final class ConfluenceApiPublisher implements PublisherInterface
                 $epicPage = $this->publishNode($pages, $request->dryRun, $space, $rootId, $epic, $this->diagrams->collect($epic['diagrams'], "epic".($e + 1)), $format, ['epicTicket' => $epic['ticket']], $messages);
                 $updates["/epics/$e"] = ['pageLink' => $epicPage['url']];
                 foreach ($epic['technicalStories'] as $t => $ts) {
+                    $flush();
                     if (!$selection->includes("/epics/$e/technicalStories/$t")) {
                         $messages[] = sprintf('%s: not selected, skipped', $ts['displayTitle']);
                         continue;
@@ -98,6 +109,7 @@ final class ConfluenceApiPublisher implements PublisherInterface
                     $tsPage = $this->publishNode($pages, $request->dryRun, $space, $epicPage['id'] ?? '', $ts, $this->diagrams->collect($ts['diagrams'], $prefix), $format, ['epicTicket' => $epic['ticket']], $messages);
                     $updates["/epics/$e/technicalStories/$t"] = ['pageLink' => $tsPage['url']];
                     foreach ($ts['subtasks'] as $s => $sub) {
+                        $flush();
                         if (!$selection->includes("/epics/$e/technicalStories/$t/subtasks/$s")) {
                             $messages[] = sprintf('%s: not selected, skipped', $sub['displayTitle']);
                             continue;
@@ -118,6 +130,7 @@ final class ConfluenceApiPublisher implements PublisherInterface
             }
             $messages[] = sprintf('%s: %s', $depsTitle, $deps->status);
         } finally {
+            $flush();
             if (!$request->dryRun && $updates !== []) {
                 // one version for the whole run, even when it stopped halfway: the pages already written keep their links
                 $this->repository->save($request->documentId, $this->writeBack->apply($stored->data, $updates), 'confluence', $stored->version);

@@ -1,0 +1,393 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Publication\Confluence;
+
+use Symfony\Component\Mime\Part\DataPart;
+use Symfony\Component\Mime\Part\Multipart\FormDataPart;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+
+/**
+ * Creates and updates AGIR pages through the page editor's own forms (createpage/docreatepage, editpage/doeditpage),
+ * with a Personal Access Token. The classic REST API is not used: it is blocked for this instance, and the forms are
+ * what the editor posts. Verified on the AGIR instance (see docs/agir-element-insertion.md).
+ *
+ * A write never follows its redirect: the page id is read from the Location header of the response.
+ */
+final class AgirActionClient
+{
+    public function __construct(
+        private readonly HttpClientInterface $http,
+        private readonly string $baseUrl,
+        private readonly ?string $token,
+    ) {
+    }
+
+    /**
+     * The storage of a page as the editor shows it, with the fields of its edit form.
+     *
+     * @return array{storage: string, fields: array<string, string>}
+     */
+    public function editorPage(string $pageId): array
+    {
+        $html = $this->get(sprintf('/pages/editpage.action?pageId=%s', rawurlencode($pageId)));
+        $storage = $this->textareaById($html, 'wysiwygTextarea');
+        if ($storage === null) {
+            throw new \RuntimeException(sprintf('AGIR page %s has no editor content: the token may not reach it.', $pageId));
+        }
+
+        return ['storage' => $storage, 'fields' => $this->formFields($html, 'editpageform')];
+    }
+
+    /**
+     * The storage of a page template of the space, read from the template editor. A reference is the template id, or its
+     * URL (the id is read from "entityId=").
+     */
+    public function storageOf(string $reference, string $spaceKey): string
+    {
+        if (preg_match('/entityId=(\d+)|^\s*(\d+)\s*$/', $reference, $m) !== 1) {
+            throw new \RuntimeException(sprintf('"%s" is not a page template id or URL.', $reference));
+        }
+        $entityId = $m[1] !== '' ? $m[1] : $m[2];
+        $html = $this->get(sprintf('/pages/templates2/editpagetemplate.action?entityId=%s&key=%s', $entityId, rawurlencode($spaceKey)));
+        $storage = $this->textareaById($html, 'wysiwygTextarea');
+        if ($storage === null) {
+            throw new \RuntimeException(sprintf('AGIR page template %s has no editor content.', $entityId));
+        }
+
+        return $storage;
+    }
+
+    /**
+     * Creates a child page of $parentId in $spaceKey and returns the id of the new page.
+     */
+    public function createChild(string $spaceKey, string $parentId, string $parentTitle, string $title, string $storage): string
+    {
+        $html = $this->get(sprintf(
+            '/pages/createpage.action?spaceKey=%s&fromPageId=%s',
+            rawurlencode($spaceKey),
+            rawurlencode($parentId),
+        ));
+        $fields = array_merge($this->formFields($html, 'createpageform'), [
+            'title' => $title,
+            'wysiwygContent' => $storage,
+            'parentPageId' => $parentId,
+            'parentPageString' => $parentTitle,
+            'fromPageId' => $parentId,
+            'spaceKey' => $spaceKey,
+            'newSpaceKey' => $spaceKey,
+            'titleWritten' => 'true',
+        ]);
+
+        $location = $this->post('/pages/docreatepage.action', $fields);
+        $pageId = $this->pageIdFrom($location);
+        if ($pageId === null) {
+            throw new \RuntimeException(sprintf('AGIR did not create "%s" under %s (Location: %s).', $title, $parentId, $location));
+        }
+
+        return $pageId;
+    }
+
+    /**
+     * Replaces the storage of a page with a new version.
+     */
+    public function update(string $pageId, string $storage, ?string $comment = null): void
+    {
+        $editor = $this->editorPage($pageId);
+        $fields = array_merge($editor['fields'], ['wysiwygContent' => $storage]);
+        if ($comment !== null && array_key_exists('versionComment', $fields)) {
+            $fields['versionComment'] = $comment;
+        }
+
+        $location = $this->post(sprintf('/pages/doeditpage.action?pageId=%s', rawurlencode($pageId)), $fields);
+        if ($this->pageIdFrom($location) !== $pageId) {
+            throw new \RuntimeException(sprintf('AGIR did not update page %s (Location: %s).', $pageId, $location));
+        }
+    }
+
+    public function configured(): bool
+    {
+        return (string) $this->token !== '';
+    }
+
+    /**
+     * The page of this title that sits directly under $parentId in $spaceKey, or null.
+     */
+    public function findChild(string $spaceKey, string $parentId, string $title): ?string
+    {
+        foreach ($this->titledPages($spaceKey, $title) as $page) {
+            if ($page['parent'] === $parentId) {
+                return $page['id'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Every page of this title in the space, with its parent. Found by a title search, then checked page by page.
+     *
+     * @return list<array{id: string, parent: string}>
+     */
+    public function titledPages(string $spaceKey, string $title): array
+    {
+        $html = $this->get(sprintf(
+            '/dosearchsite.action?queryString=%s&where=%s',
+            rawurlencode('"'.$title.'"'),
+            rawurlencode($spaceKey),
+        ));
+        preg_match_all('#/spaces/[^/"]+/pages/(\d+)/#', $html, $matches);
+        $pages = [];
+        foreach (array_slice(array_values(array_unique($matches[1])), 0, 30) as $candidate) {
+            // the search index can still list a page that is gone: it is not a page to match
+            $page = $this->viewOrNull($candidate);
+            if ($page === null) {
+                continue;
+            }
+            $found = $this->metaContent($page, 'ajs-page-title');
+            if ($found !== null && self::sameTitle($found, $title)) {
+                $pages[] = ['id' => $candidate, 'parent' => $this->metaContent($page, 'ajs-parent-page-id') ?? ''];
+            }
+        }
+
+        return $pages;
+    }
+
+    /** The page's view, or null when AGIR has no such page (404). */
+    private function viewOrNull(string $pageId): ?string
+    {
+        try {
+            return $this->get(sprintf('/pages/viewpage.action?pageId=%s', rawurlencode($pageId)));
+        } catch (\RuntimeException $e) {
+            if (str_contains($e->getMessage(), 'HTTP 404')) {
+                return null;
+            }
+
+            throw $e;
+        }
+    }
+
+    private function metaContent(string $html, string $name): ?string
+    {
+        $xpath = new \DOMXPath($this->dom($html));
+        $meta = $xpath->query(sprintf('//meta[@name="%s"]', $name));
+        $node = $meta !== false ? $meta->item(0) : null;
+
+        return $node instanceof \DOMElement ? $node->getAttribute('content') : null;
+    }
+
+    /**
+     * Titles that differ only by case, spacing around "#", or code marks are the same page for AGIR's convention.
+     */
+    private static function sameTitle(string $found, string $wanted): bool
+    {
+        $normal = static fn (string $t): string => trim((string) preg_replace('/\s+/', ' ', (string) preg_replace('/\s*#\s*/', '#', str_replace('`', '', mb_strtolower($t)))));
+
+        return $normal($found) === $normal($wanted);
+    }
+
+    /**
+     * Attaches a file (a diagram image) to a page, through the page's attachment form. The file must then be listed in
+     * the page's attachments, or the attachment failed.
+     */
+    public function attach(string $pageId, string $filename, string $bytes, string $mime = 'image/png'): void
+    {
+        $form = new FormDataPart(['file_0' => new DataPart($bytes, $filename, $mime), 'comment' => '']);
+        $response = $this->http->request('POST', $this->url(sprintf('/pages/doattachfile.action?pageId=%s', rawurlencode($pageId))), [
+            'headers' => array_merge($this->headers(), $form->getPreparedHeaders()->toArray()),
+            'body' => $form->bodyToIterable(),
+            'max_redirects' => 0,
+        ]);
+        $status = $response->getStatusCode();
+        if ($status === 401 || $status === 403) {
+            throw new \RuntimeException(sprintf('AGIR rejected the token on the attachment of %s (HTTP %d).', $pageId, $status));
+        }
+        // AGIR answers the upload with a redirect (or the attachments page): the file is checked in the page's attachments
+        $response->getContent(false);
+        $listed = $this->get(sprintf('/pages/viewpageattachments.action?pageId=%s', rawurlencode($pageId)));
+        if (!str_contains($listed, $filename)) {
+            throw new \RuntimeException(sprintf('AGIR did not attach %s to page %s (HTTP %d).', $filename, $pageId, $status));
+        }
+    }
+
+    /**
+     * The id of the parent page of a page, as the page itself declares it ("" for a page at the top of the space).
+     */
+    public function parentId(string $pageId): string
+    {
+        $html = $this->get(sprintf('/pages/viewpage.action?pageId=%s', rawurlencode($pageId)));
+        $xpath = new \DOMXPath($this->dom($html));
+        $meta = $xpath->query('//meta[@name="ajs-parent-page-id"]');
+        $node = $meta !== false ? $meta->item(0) : null;
+
+        return $node instanceof \DOMElement ? $node->getAttribute('content') : '';
+    }
+
+    /**
+     * The title of a page, as the page itself declares it.
+     */
+    public function pageTitle(string $pageId): string
+    {
+        $html = $this->get(sprintf('/pages/viewpage.action?pageId=%s', rawurlencode($pageId)));
+        $xpath = new \DOMXPath($this->dom($html));
+        $meta = $xpath->query('//meta[@name="ajs-page-title"]');
+        $title = $meta !== false && $meta->length > 0 ? $meta->item(0) : null;
+        if (!$title instanceof \DOMElement || $title->getAttribute('content') === '') {
+            throw new \RuntimeException(sprintf('AGIR page %s does not declare its title.', $pageId));
+        }
+
+        return $title->getAttribute('content');
+    }
+
+    private function get(string $path): string
+    {
+        $response = $this->http->request('GET', $this->url($path), [
+            'headers' => $this->headers(),
+            'max_redirects' => 5,
+        ]);
+        $status = $response->getStatusCode();
+        if ($status === 401 || $status === 403) {
+            throw new \RuntimeException(sprintf('AGIR rejected the token on GET %s (HTTP %d).', $path, $status));
+        }
+        if ($status !== 200) {
+            throw new \RuntimeException(sprintf('AGIR GET %s returned HTTP %d.', $path, $status));
+        }
+        $html = $response->getContent(false);
+        if (str_contains($response->getInfo('url') ?? '', 'login.action')) {
+            throw new \RuntimeException(sprintf('AGIR redirected GET %s to login: the token has no access to it.', $path));
+        }
+
+        return $html;
+    }
+
+    /**
+     * @param array<string, string> $fields
+     *
+     * @return string the Location header of the response, empty when there is none
+     */
+    private function post(string $path, array $fields): string
+    {
+        $response = $this->http->request('POST', $this->url($path), [
+            'headers' => $this->headers(),
+            'body' => $fields,
+            'max_redirects' => 0,
+        ]);
+        $status = $response->getStatusCode();
+        if ($status === 401 || $status === 403) {
+            throw new \RuntimeException(sprintf('AGIR rejected the token on POST %s (HTTP %d).', $path, $status));
+        }
+        if ($status !== 302 && $status !== 303 && $status !== 200) {
+            throw new \RuntimeException(sprintf('AGIR POST %s returned HTTP %d.', $path, $status));
+        }
+
+        $location = $response->getHeaders(false)['location'][0] ?? '';
+        if ($location === '') {
+            // a refused form comes back as a page of the editor, with the reason in its message
+            throw new \RuntimeException(sprintf('AGIR refused POST %s: %s', $path, $this->visibleError($response->getContent(false))));
+        }
+
+        return $location;
+    }
+
+    /**
+     * The message Confluence shows on a refused form (an error or warning box), or a generic line when there is none.
+     */
+    private function visibleError(string $html): string
+    {
+        $xpath = new \DOMXPath($this->dom($html));
+        $nodes = $xpath->query('//*[contains(@class,"aui-message") or contains(@class,"error") or contains(@class,"field-error")]');
+        if ($nodes !== false) {
+            foreach ($nodes as $node) {
+                $text = trim((string) preg_replace('/\s+/', ' ', $node->textContent));
+                if ($text !== '') {
+                    return mb_substr($text, 0, 300);
+                }
+            }
+        }
+
+        return 'no reason shown by AGIR';
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function formFields(string $html, string $formId): array
+    {
+        $dom = $this->dom($html);
+        $form = $dom->getElementById($formId);
+        if ($form === null) {
+            $xpath = new \DOMXPath($dom);
+            $found = $xpath->query(sprintf('//form[@id="%s"]', $formId));
+            $form = $found !== false && $found->length > 0 ? $found->item(0) : null;
+        }
+        if (!$form instanceof \DOMElement) {
+            throw new \RuntimeException(sprintf('AGIR form "%s" not found: the page is not the editor.', $formId));
+        }
+
+        $fields = [];
+        foreach ($form->getElementsByTagName('input') as $input) {
+            $name = $input->getAttribute('name');
+            $type = strtolower($input->getAttribute('type') ?: 'text');
+            if ($name === '' || in_array($type, ['checkbox', 'radio', 'submit', 'button', 'image', 'file'], true)) {
+                continue;
+            }
+            $fields[$name] = $input->getAttribute('value');
+        }
+        foreach ($form->getElementsByTagName('textarea') as $textarea) {
+            $name = $textarea->getAttribute('name');
+            if ($name !== '') {
+                $fields[$name] = $textarea->textContent;
+            }
+        }
+
+        return $fields;
+    }
+
+    private function textareaById(string $html, string $id): ?string
+    {
+        $textarea = $this->dom($html)->getElementById($id);
+
+        return $textarea instanceof \DOMElement ? $textarea->textContent : null;
+    }
+
+    private function dom(string $html): \DOMDocument
+    {
+        $dom = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        $dom->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+
+        return $dom;
+    }
+
+    private function pageIdFrom(string $location): ?string
+    {
+        if (preg_match('#/pages/(\d+)(?:/|$|\?)#', $location, $m) === 1) {
+            return $m[1];
+        }
+        if (preg_match('#pageId=(\d+)#', $location, $m) === 1) {
+            return $m[1];
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function headers(): array
+    {
+        return [
+            'Authorization' => 'Bearer '.(string) $this->token,
+            'X-Atlassian-Token' => 'no-check',
+            'Accept' => 'text/html,application/xhtml+xml',
+        ];
+    }
+
+    private function url(string $path): string
+    {
+        return rtrim($this->baseUrl, '/').$path;
+    }
+}

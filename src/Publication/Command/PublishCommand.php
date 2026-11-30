@@ -79,17 +79,17 @@ final class PublishCommand extends Command
                 return Command::FAILURE;
             }
 
-            $result = $this->service->publish($documentId, $format, $answers, false);
+            // the lines of the run are printed as they happen
+            $io->section(sprintf('%s: result', $format));
+            $result = $this->service->publish($documentId, $format, $answers, false, static function (string $line) use ($io): void {
+                $io->writeln('  '.$line);
+            });
         } catch (\Throwable $e) {
             $io->error($e->getMessage());
 
             return Command::FAILURE;
         }
 
-        $io->section(sprintf('%s: result', $format));
-        foreach ($result->messages as $line) {
-            $io->writeln('  '.$line);
-        }
         $io->success(sprintf('%s: %s', $format, $result->status));
 
         return $result->status === 'failed' ? Command::FAILURE : Command::SUCCESS;

@@ -4,55 +4,56 @@ declare(strict_types=1);
 
 namespace App\Publication\Adapter;
 
-use App\Browser\AgirAuthenticator;
-use App\Browser\BrowserSessionInterface;
-use App\Browser\NotAuthenticatedException;
-use App\Publication\PublishProgress;
-use App\Publication\Confluence\HttpConfluenceClient;
 use App\Jira\JiraClient;
 use App\Jira\JiraSyncOptions;
 use App\Jira\JiraTicketSynchronizer;
-use App\Publication\Agir\ReferencePageCloner;
-use App\Reference\DependencyRef;
-use App\Publication\Confluence\BrowserConfluenceClient;
-use App\Publication\Confluence\ConfluencePagePublisher;
+use App\Publication\Agir\EditorFormat;
+use App\Publication\Agir\StorageTemplate;
+use App\Publication\Agir\TaPageContent;
+use App\Publication\Confluence\AgirActionClient;
 use App\Publication\Confluence\DiagramAttachments;
-use App\Publication\Confluence\PageBodyBuilder;
-use App\Publication\Confluence\PageSpec;
 use App\Publication\DocumentWriteBack;
 use App\Publication\OptionDefinition;
-use App\Publication\Selection;
 use App\Publication\PublisherInterface;
 use App\Publication\PublishRequest;
 use App\Publication\PublishResult;
+use App\Publication\Selection;
+use App\Reference\DependencyRef;
+use App\Reference\ReferenceResolver;
 use App\Render\DocumentModelBuilder;
 use App\Storage\StoredDocument;
 use App\Storage\TaRepositoryInterface;
 
 /**
- * AGIR publication, after the technical-analysis-agir-writer skill, driven from PHP:
- *  1. Jira token checked, then the AGIR browser session (the user logs in when needed, through noVNC);
- *  2. per epic: Jira epic, then its epic page (reference page cloned, cells replaced by label); per technical story:
- *     Jira story and page (cloned); per subtask: Jira sub-task and the generated Sub-Task page;
- *  3. Blocks links between the Jira stories, then the dependencies page;
- *  4. every key and link is written back into the JSON in one new version, even when the run stopped halfway.
+ * AGIR publication from the publish page: the epic, technical-story and subtask pages are written with the AGIR access
+ * token (CONFLUENCE_AGIR_PAT), through the page editor's forms: no browser, no export file, no script.
  *
- * Dry-run: no browser and no Jira write; it reports what would be created or updated.
+ *  1. per node of the selection, in document order: its page is created under its parent's page, or updated when the
+ *     analysis already holds its page link (cells filled from the reference page of its kind, panels added);
+ *  2. with the "Create the Jira tickets" box ticked: the Jira epic, story and sub-task are created or adopted first,
+ *     and Blocks links are made between the chosen stories;
+ *  3. every key and page link is written back into the analysis in one new version, even when the run stopped halfway.
+ *
+ * Not written by this path yet, and said in the result: diagrams and resources (attachments), the Technical Analyst
+ * (a user link), the dependencies page (its storage is not verified in the editor).
+ * Dry run: reads the reference pages and the parent page, writes nothing, and reports what would be done.
  */
 final class AgirPublisher implements PublisherInterface
 {
+    private const DEFAULT_EPIC = '1942192145';
+    private const DEFAULT_TECHNICAL_STORY = '655556613';
+    private const DEFAULT_SUBTASK = '3304849414';
+
     public function __construct(
         private readonly DocumentModelBuilder $builder,
-        private readonly PageBodyBuilder $bodies,
-        private readonly DiagramAttachments $diagrams,
         private readonly DocumentWriteBack $writeBack,
         private readonly TaRepositoryInterface $repository,
-        private readonly BrowserSessionInterface $session,
+        private readonly AgirActionClient $client,
+        private readonly DiagramAttachments $diagrams,
+        private readonly ReferenceResolver $references,
         private readonly string $confluenceOrigin,
         private readonly string $jiraBaseUrl,
         private readonly ?string $jiraToken,
-        private readonly PublishProgress $progress,
-        private readonly ?string $confluenceToken = null,
     ) {
     }
 
@@ -63,7 +64,7 @@ final class AgirPublisher implements PublisherInterface
 
     public function getLabel(): string
     {
-        return 'Confluence AGIR (browser session, Jira tickets, pages)';
+        return 'AGIR (pages with the access token)';
     }
 
     public function getOptionDefinitions(): array
@@ -75,8 +76,10 @@ final class AgirPublisher implements PublisherInterface
             new OptionDefinition('epicProject', 'Jira project of the epics', false, 'CFPOPR'),
             new OptionDefinition('storyProject', 'Jira project of the stories and sub-tasks', false, 'CFPOBT'),
             new OptionDefinition('analystUserKey', 'Technical Analyst userkey (32 hex, from the AGIR user profile)', false),
-            new OptionDefinition('refEpicPageId', 'Reference page of an epic (its body and cells are cloned)', false, '3398621794'),
-            new OptionDefinition('refTsPageId', 'Reference page of a technical story (its body and cells are cloned)', false, '3399544715'),
+            new OptionDefinition('refEpicPageId', 'Epic template (its body and cells are copied)', false, self::DEFAULT_EPIC),
+            new OptionDefinition('refTsPageId', 'Technical story template (its body and cells are copied)', false, self::DEFAULT_TECHNICAL_STORY),
+            new OptionDefinition('refSubtaskPageId', 'Subtask template (its body and cells are copied)', false, self::DEFAULT_SUBTASK),
+            new OptionDefinition('createTickets', 'Create the Jira tickets too (unticked: pages only)', false, null, 'checkbox'),
             new OptionDefinition('select', 'Pages and tickets to write (empty = all)', false),
         ];
     }
@@ -88,184 +91,299 @@ final class AgirPublisher implements PublisherInterface
         if ($rootId === null) {
             return new PublishResult('failed', ['The root page (URL or id) is required.']);
         }
+        $withTickets = ($request->options['createTickets'] ?? '') === '1';
         $options = new JiraSyncOptions(
             (string) ($request->options['epicProject'] ?? 'CFPOPR'),
             (string) ($request->options['storyProject'] ?? 'CFPOBT'),
             ($request->options['fixVersion'] ?? '') !== '' ? (string) $request->options['fixVersion'] : null,
         );
-        $format = (string) ($request->document['format'] ?? 'markdown');
         $model = $this->builder->build($request->document);
-        $stored = $this->repository->get($request->documentId);
         try {
             $selection = Selection::fromOption((string) ($request->options['select'] ?? ''), $request->document);
         } catch (\InvalidArgumentException $e) {
             return new PublishResult('failed', [$e->getMessage()]);
         }
+        $templates = [
+            TaPageContent::KIND_EPIC => $this->option($request, 'refEpicPageId', self::DEFAULT_EPIC),
+            TaPageContent::KIND_TECHNICAL_STORY => $this->option($request, 'refTsPageId', self::DEFAULT_TECHNICAL_STORY),
+            TaPageContent::KIND_SUBTASK => $this->option($request, 'refSubtaskPageId', self::DEFAULT_SUBTASK),
+        ];
 
         if ($request->dryRun) {
-            return new PublishResult('dry-run', Selection::writtenOnly($this->plan($model, $options, $selection)));
+            return new PublishResult('dry-run', Selection::writtenOnly($this->plan($model, $selection, $withTickets)));
         }
-        if ((string) $this->jiraToken === '') {
-            return new PublishResult('failed', ['Jira token missing: add JIRA_PAT to .env.local, then publish again. Nothing was written.']);
+        if (!$this->client->configured()) {
+            return new PublishResult('failed', ['CONFLUENCE_AGIR_PAT is empty: set it in .env.local, then publish again. Nothing was written.']);
         }
-        $jira = new JiraClient($this->jiraBaseUrl, (string) $this->jiraToken);
-        if (!$jira->checkToken()) {
-            return new PublishResult('failed', ['Jira refused the token: check JIRA_PAT in .env.local (it may have expired). Nothing was written.']);
+        $sync = null;
+        if ($withTickets) {
+            if ((string) $this->jiraToken === '') {
+                return new PublishResult('failed', ['Jira token missing: add JIRA_PAT to .env.local, or untick "Create the Jira tickets". Nothing was written.']);
+            }
+            $jira = new JiraClient($this->jiraBaseUrl, (string) $this->jiraToken);
+            if (!$jira->checkToken()) {
+                return new PublishResult('failed', ['Jira refused the token: check JIRA_PAT in .env.local (it may have expired). Nothing was written.']);
+            }
+            $sync = new JiraTicketSynchronizer($jira);
         }
 
+        /** @var list<string> $messages */
         $messages = [];
         $updates = [];
         $ticketByRef = [];
+        $pathByRef = [];
         // the keys already in the document also name the nodes that are not written: the Blocks links need them
-        foreach ($model['epics'] as $epic) {
+        foreach ($model['epics'] as $e => $epic) {
+            $pathByRef[$epic['reference']] = "/epics/$e";
             $ticketByRef[$epic['reference']] = $epic['ticket'] ?: ($ticketByRef[$epic['reference']] ?? '');
-            foreach ($epic['technicalStories'] as $ts) {
+            foreach ($epic['technicalStories'] as $t => $ts) {
+                $pathByRef[$ts['reference']] = "/epics/$e/technicalStories/$t";
                 $ticketByRef[$ts['reference']] = $ts['ticket'] ?: ($ticketByRef[$ts['reference']] ?? '');
-                foreach ($ts['subtasks'] as $sub) {
+                foreach ($ts['subtasks'] as $s => $sub) {
                     $key = DependencyRef::subtask($ts['reference'], $sub['reference']);
+                    $pathByRef[$key] = "/epics/$e/technicalStories/$t/subtasks/$s";
                     $ticketByRef[$key] = $sub['ticket'] ?: ($ticketByRef[$key] ?? '');
                 }
             }
         }
+
+        $stored = $this->repository->get($request->documentId);
         // saves what is written so far, each time it is called: the keys and links of a run are kept even when it stops
         $checkpoint = function () use (&$stored, &$updates, $request): void {
             $stored = $this->checkpoint($request, $stored, $updates);
         };
-        // the lines of the run so far go to the progress file the publish page reads (a dry run returned above)
+        // the lines of the run so far go to the progress of the run, in order
         $flushed = 0;
         $flush = function () use (&$messages, &$flushed, $request): void {
-            $this->progress->append($request->documentId, array_slice($messages, $flushed));
+            foreach (array_slice($messages, $flushed) as $line) {
+                $request->report($line);
+            }
             $flushed = count($messages);
         };
-        $this->progress->start($request->documentId);
-        try {
-            if ((string) $this->confluenceToken !== '') {
-                // the Personal Access Token of AGIR: the pages are written by PHP, no browser and no login window
-                $client = new HttpConfluenceClient($this->confluenceOrigin, (string) $this->confluenceToken);
-            } else {
-                // no token: the pages go through the logged-in browser, as before
-                $auth = new AgirAuthenticator($this->session, $this->confluenceOrigin);
-                $auth->ensureLoggedIn(static function (string $instruction) use (&$messages, $flush): void {
-                    $messages[] = $instruction;
-                    $flush();
-                });
-                $client = new BrowserConfluenceClient($this->session, $this->confluenceOrigin);
-            }
-            $pages = new ConfluencePagePublisher($client, $this->confluenceOrigin);
-            $cloner = new ReferencePageCloner($client);
-            $sync = new JiraTicketSynchronizer($jira);
-            $analyst = (string) ($request->options['analystUserKey'] ?? '');
-            $epicBase = $cloner->fetchBody((string) ($request->options['refEpicPageId'] ?? '3398621794'));
-            $tsBase = $cloner->fetchBody((string) ($request->options['refTsPageId'] ?? '3399544715'));
 
-            foreach ($model['epics'] as $e => $epic) {
+        $parentTitles = [];
+        $pages = [];
+        $bodies = [];
+        $analyst = (string) ($request->options['analystUserKey'] ?? '');
+        $raw = $request->document;
+
+        try {
+            foreach ($raw['epics'] ?? [] as $e => $epicRaw) {
                 $checkpoint();
                 $flush();
-                if (!$selection->includes("/epics/$e")) {
+                $path = "/epics/$e";
+                $epic = $model['epics'][$e];
+                if (!$selection->includes($path)) {
                     $messages[] = sprintf('%s: not selected, skipped', $epic['displayTitle']);
                     continue;
                 }
-                $epicKey = $this->ensureTicket($sync, 'epic', $epic, $options, '', "/epics/$e", $updates, $messages);
-                $ticketByRef[$epic['reference']] = $epicKey;
-
-                $epicPageId = $this->publishPage(
-                    $pages, $space, $rootId, $epic['displayTitle'], $this->pageId((string) ($epic['pageLink'] ?? '')),
-                    $cloner->apply($epicBase, [
-                        'Epic Jira' => $this->jiraMacro($epicKey),
-                        'E US / AC' => $this->e((string) $epic['reference']),
-                        'Context' => $this->e(trim((string) ($epic['context'] ?? '')) !== '' ? (string) ($epic['context'] ?? '') : $this->firstSentence($epic['what'])),
-                    ], ['Context']).$this->diagramSection($epic['diagrams'], "epic".($e + 1)),
-                    $this->diagrams->collect($epic['diagrams'], 'epic'.($e + 1)),
-                    $messages, $updates, "/epics/$e",
+                $epicKey = $this->ensureTicket($sync, 'epic', $epic, $options, '', $path, $updates, $messages);
+                $flush();
+                $epicRef = $this->references->epic($raw, $e);
+                $epicTitle = TaPageContent::defaultTitle($epicRaw, $epicRef);
+                $epicFiles = $this->diagramFiles($epicRaw['diagrams'] ?? [], 'epic'.($e + 1), $messages);
+                $epicPageId = $this->writeNode(
+                    $space, $rootId, $epicTitle, TaPageContent::forNode(TaPageContent::KIND_EPIC, $epicRaw, ['issue' => $epicKey]),
+                    $templates[TaPageContent::KIND_EPIC], $epicRaw, $path, $epicFiles, $updates, $messages, $parentTitles, $bodies,
                 );
                 $flush();
+                if ($epicPageId === null) {
+                    continue;
+                }
+                $pages[$path] = $epicPageId;
 
-                foreach ($epic['technicalStories'] as $t => $ts) {
-                    if (!$selection->includes("/epics/$e/technicalStories/$t")) {
+                foreach ($epicRaw['technicalStories'] ?? [] as $t => $tsRaw) {
+                    $flush();
+                    $tsPath = "$path/technicalStories/$t";
+                    $ts = $epic['technicalStories'][$t];
+                    if (!$selection->includes($tsPath)) {
                         $messages[] = sprintf('%s: not selected, skipped', $ts['displayTitle']);
                         continue;
                     }
-                    $prefix = sprintf('epic%d-ts%d', $e + 1, $t + 1);
-                    $tsKey = $this->ensureTicket($sync, 'story', $ts, $options, $epicKey, "/epics/$e/technicalStories/$t", $updates, $messages);
-                    $ticketByRef[$ts['reference']] = $tsKey;
-
-                    $cells = [
-                        'Epic Jira' => $this->jiraMacro($epicKey),
-                        'Story Jira' => $this->jiraMacro($tsKey),
-                        'E US / AC' => $this->e(trim($epic['reference'].' '.$ts['reference'])),
-                        'Context' => $this->e(trim((string) ($ts['context'] ?? '')) !== '' ? (string) ($ts['context'] ?? '') : $this->firstSentence($ts['what'])),
-                        'Feature Toggle' => $this->e(implode(', ', $ts['featureToggles']) ?: '-'),
-                    ];
+                    $tsKey = $this->ensureTicket($sync, 'story', $ts, $options, $epicKey, $tsPath, $updates, $messages);
+                    $ticketByRef[$tsRaw['reference']] = $tsKey;
+                    $flush();
+                    $tsRef = $this->references->technicalStory($raw, $e, $t);
+                    $tsTitle = TaPageContent::defaultTitle($tsRaw, $tsRef);
+                    $tsFiles = $this->diagramFiles($tsRaw['diagrams'] ?? [], sprintf('epic%d-ts%d', $e + 1, $t + 1), $messages);
                     if ($analyst !== '') {
-                        $cells['Technical Analyst'] = sprintf('<ac:link><ri:user ri:userkey="%s" /></ac:link>', $this->e($analyst));
+                        $messages[] = sprintf('%s: Technical Analyst not written (the user link is not written by the token path yet)', $tsTitle);
                     }
-                    $tsPageId = $this->publishPage(
-                        $pages, $space, (string) $epicPageId, $ts['displayTitle'], $this->pageId((string) ($ts['pageLink'] ?? '')),
-                        $cloner->apply($tsBase, $cells, ['Context', 'Feature Toggle']).$this->diagramSection($ts['diagrams'], $prefix),
-                        $this->diagrams->collect($ts['diagrams'], $prefix),
-                        $messages, $updates, "/epics/$e/technicalStories/$t",
+                    $tsPageId = $this->writeNode(
+                        $space, $pages[$path] ?? '', $tsTitle, TaPageContent::forNode(TaPageContent::KIND_TECHNICAL_STORY, $tsRaw, [
+                            'issue' => $tsKey,
+                            'epic' => $epicKey,
+                            'label' => trim(((string) ($epicRaw['reference'] ?? '')).' '.((string) ($tsRaw['reference'] ?? ''))),
+                            'toggle' => implode(', ', $ts['featureToggles'] ?? []),
+                        ]),
+                        $templates[TaPageContent::KIND_TECHNICAL_STORY], $tsRaw, $tsPath, $tsFiles, $updates, $messages, $parentTitles, $bodies,
                     );
                     $flush();
+                    if ($tsPageId === null) {
+                        continue;
+                    }
+                    $pages[$tsPath] = $tsPageId;
 
-                    foreach ($ts['subtasks'] as $s => $sub) {
-                        $path = "/epics/$e/technicalStories/$t/subtasks/$s";
-                        if (!$selection->includes($path)) {
+                    foreach ($tsRaw['subtasks'] ?? [] as $s => $subRaw) {
+                        $flush();
+                        $subPath = "$tsPath/subtasks/$s";
+                        $sub = $ts['subtasks'][$s];
+                        if (!$selection->includes($subPath)) {
                             $messages[] = sprintf('%s: not selected, skipped', $sub['displayTitle']);
                             continue;
                         }
-                        $subKey = $this->ensureTicket($sync, 'sub', $sub, $options, $tsKey, $path, $updates, $messages);
+                        $subKey = $this->ensureTicket($sync, 'sub', $sub, $options, $tsKey, $subPath, $updates, $messages);
                         $ticketByRef[DependencyRef::subtask($ts['reference'], $sub['reference'])] = $subKey;
-                        $files = $this->diagrams->collect($sub['diagrams'], $prefix.'-st'.($s + 1));
-                        $this->publishPage(
-                            $pages, $space, (string) $tsPageId, $sub['displayTitle'], $this->pageId((string) ($sub['pageLink'] ?? '')),
-                            $this->bodies->subtask($sub, $format, $files['files'], $ts['displayTitle'], $tsKey),
-                            $files, $messages, $updates, $path,
+                        $flush();
+                        $subFiles = $this->diagramFiles($subRaw['diagrams'] ?? [], sprintf('epic%d-ts%d-st%d', $e + 1, $t + 1, $s + 1), $messages);
+                        $subRef = $this->references->subtask($raw, $e, $t, $s);
+                        $this->writeNode(
+                            $space, $tsPageId, TaPageContent::defaultTitle($subRaw, $subRef),
+                            TaPageContent::forNode(TaPageContent::KIND_SUBTASK, $subRaw, ['issue' => $subKey, 'story' => $tsKey, 'reference' => $subRef]),
+                            $templates[TaPageContent::KIND_SUBTASK], $subRaw, $subPath, $subFiles, $updates, $messages, $parentTitles, $bodies,
                         );
                         $flush();
                     }
                 }
             }
 
-            $pairs = [];
-            foreach ($model['dependencies'] as $dep) {
-                $pairs[] = ['from' => $ticketByRef[$dep['from']] ?? '', 'to' => $ticketByRef[$dep['to']] ?? ''];
+            // the Blocks links only between chosen stories, and only when the Jira tickets are written
+            if ($sync !== null) {
+                $pairs = [];
+                foreach ($model['dependencies'] as $dep) {
+                    if ($this->bothChosen($selection, $pathByRef, (string) $dep['from'], (string) $dep['to'])) {
+                        $pairs[] = ['from' => $ticketByRef[$dep['from']] ?? '', 'to' => $ticketByRef[$dep['to']] ?? ''];
+                    }
+                }
+                array_push($messages, ...$sync->linkBlocks($pairs, false));
             }
-            array_push($messages, ...$sync->linkBlocks($pairs, false));
 
-            $linked = $this->builder->build($this->writeBack->apply($request->document, $updates));
-            $depsTitle = sprintf('%s - Dependencies', (string) ($model['project']['reference'] ?? 'Analysis'));
-            $deps = $pages->upsert(new PageSpec(
-                $space,
-                $rootId,
-                $depsTitle,
-                $this->bodies->dependencies($linked['dependencies']),
-                $this->pageId((string) ($request->document['dependenciesPageLink'] ?? '')),
-            ));
-            $updates[''] = ['dependenciesPageLink' => $deps->url];
-            $messages[] = sprintf('%s: page %s', $depsTitle, $deps->status);
+            $messages[] = $selection->isAll()
+                ? 'Dependencies page: not written by the token path yet (its storage is not verified in the editor)'
+                : 'Dependencies page: not selected, skipped';
             $status = 'done';
-        } catch (NotAuthenticatedException $e) {
+        } catch (\RuntimeException $e) {
             $messages[] = 'STOP: '.$e->getMessage();
             $status = 'failed';
         } finally {
-            $this->session->close();
-            $flush();
             $checkpoint();
-            $this->progress->finish($request->documentId);
+            $flush();
         }
 
         return new PublishResult($status, $messages);
     }
 
     /**
-     * Creates the Jira issue of a node when it has none, or adopts the one already there, and returns its key.
+     * Writes one node's page under its expected parent: the page of this title there is updated, or a new one is created.
+     * The cells come from the content of the node, the body from the reference page of its kind.
+     *
+     * @param array<string, mixed>                                                                                                    $raw     the node in the analysis
+     * @param array{files: array<string, string>, attachments: list<array{filename: string, bytes: string}>, warnings: list<string>} $files the diagrams of the node, rendered
+     * @param array{cells: array<string, string>, optional: list<string>, panels: list<string>, skipped: list<string>} $content
+     * @param array<string, array<string, mixed>>                                                                                     $updates
+     * @param list<string>                                                                                                            $messages
+     * @param array<string, string>                                                                                                   $parentTitles
+     * @param array<string, string>                                                                                                   $bodies  storage of the reference pages, by id
+     *
+     * @return string|null the id of the page, or null when it is not written (see the messages)
+     */
+    private function writeNode(string $space, string $parentId, string $title, array $content, string $templateId, array $raw, string $path, array $files, array &$updates, array &$messages, array &$parentTitles, array &$bodies): ?string
+    {
+        $storage = $bodies[$templateId] ??= $this->client->storageOf($templateId, $space);
+        $body = (new StorageTemplate())->apply($storage, $content['cells'], $content['optional']).implode('', $content['panels']);
+        foreach ($content['skipped'] as $line) {
+            $messages[] = sprintf('%s: %s', $title, $line);
+        }
+        if ($parentId === '') {
+            throw new \RuntimeException(sprintf('%s: its parent page is not written, so it has nowhere to go.', $title));
+        }
+        // the page of this title under the expected parent (the root page for an epic) is updated; otherwise it is created
+        // there. A page of the same title elsewhere is not taken: the root page decides. The link in the analysis is ignored.
+        $id = $this->client->findChild($space, $parentId, $title);
+        if ($id !== null) {
+            $this->client->update($id, $body);
+            $status = 'updated';
+        } else {
+            // AGIR refuses two pages of one title in a space: a page of this title elsewhere is reported, not recreated
+            $elsewhere = $this->client->titledPages($space, $title);
+            if ($elsewhere !== []) {
+                $messages[] = sprintf('%s: a page of this title already exists in the space (%s) under another parent: not written. Handle it by hand.', $title, implode(', ', array_column($elsewhere, 'id')));
+
+                return null;
+            }
+            $parentTitle = $parentTitles[$parentId] ??= $this->client->pageTitle($parentId);
+            $id = $this->client->createChild($space, $parentId, $parentTitle, $title, $body);
+            $status = 'created';
+        }
+        $messages[] = sprintf('%s: page %s', $title, $status);
+        if ($files['attachments'] !== []) {
+            foreach ($files['attachments'] as $attachment) {
+                $this->client->attach($id, $attachment['filename'], $attachment['bytes']);
+                $messages[] = sprintf('%s: %s attached', $title, $attachment['filename']);
+            }
+            // the images are added once the page exists and its attachments are there
+            $images = implode('', array_map(
+                static fn (array $attachment): string => '<p>'.EditorFormat::attachedImage($id, $attachment['filename']).'</p>',
+                $files['attachments'],
+            ));
+            $this->client->update($id, $body.EditorFormat::panel('Diagrams', EditorFormat::PANEL_COLORS[2], $images));
+        }
+        $updates[$path] = ($updates[$path] ?? []) + ['pageLink' => sprintf('%s/spaces/%s/pages/%s', rtrim($this->confluenceOrigin, '/'), $space, $id)];
+
+        return $id;
+    }
+
+    /**
+     * The diagrams of a node rendered to PNG; the ones that do not render are reported in the messages.
+     *
+     * @param list<array{type: string, content: string}> $diagrams
+     * @param list<string>                               $messages
+     *
+     * @return array{files: array<string, string>, attachments: list<array{filename: string, bytes: string}>, warnings: list<string>}
+     */
+    private function diagramFiles(array $diagrams, string $prefix, array &$messages): array
+    {
+        $files = $diagrams === [] ? ['files' => [], 'attachments' => [], 'warnings' => []] : $this->diagrams->collect($diagrams, $prefix);
+        foreach ($files['warnings'] as $warning) {
+            $messages[] = 'warning: '.$warning;
+        }
+
+        return $files;
+    }
+
+    /**
+     * Whether a Blocks link is written: the whole document is chosen, or both of its stories are chosen themselves.
+     *
+     * @param array<string, string> $pathByRef
+     */
+    private function bothChosen(Selection $selection, array $pathByRef, string $from, string $to): bool
+    {
+        if ($selection->isAll()) {
+            return true;
+        }
+        foreach ([$from, $to] as $ref) {
+            $path = $pathByRef[$ref] ?? null;
+            if ($path === null || $selection->reason($path) !== 'selected') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Creates the Jira issue of a node when it has none, or adopts the one already there, and returns its key. Without
+     * a synchronizer (the tickets are not written), it returns the key the analysis already holds, or "".
      *
      * @param array<string, mixed>                $node
      * @param array<string, array<string, mixed>> $updates
      * @param list<string>                        $messages
      */
-    private function ensureTicket(JiraTicketSynchronizer $sync, string $kind, array $node, JiraSyncOptions $options, string $parentKey, string $path, array &$updates, array &$messages): string
+    private function ensureTicket(?JiraTicketSynchronizer $sync, string $kind, array $node, JiraSyncOptions $options, string $parentKey, string $path, array &$updates, array &$messages): string
     {
+        if ($sync === null) {
+            return (string) ($node['ticket'] ?? '');
+        }
         $result = match ($kind) {
             'epic' => $sync->epic($node, $options, false),
             'story' => $sync->technicalStory($node, $parentKey, $options, false),
@@ -279,84 +397,6 @@ final class AgirPublisher implements PublisherInterface
         }
 
         return $result['key'];
-    }
-
-    /**
-     * @param array{files: array<string, string>, attachments: list<array{filename: string, bytes: string}>, warnings: list<string>} $files
-     * @param list<string>                                                                                                             $messages
-     * @param array<string, array<string, mixed>>                                                                                     $updates
-     *
-     * @return string the page id
-     */
-    private function publishPage(ConfluencePagePublisher $pages, string $space, string $parentId, string $title, ?string $knownId, string $body, array $files, array &$messages, array &$updates, string $path): string
-    {
-        foreach ($files['warnings'] as $warning) {
-            $messages[] = 'warning: '.$warning;
-        }
-        $result = $pages->upsert(new PageSpec($space, $parentId, $title, $body, $knownId, $files['attachments']));
-        $messages[] = sprintf('%s: page %s', $title, $result->status);
-        if ($result->url !== '') {
-            $updates[$path] = ($updates[$path] ?? []) + ['pageLink' => $result->url];
-        }
-
-        return $result->id;
-    }
-
-    /**
-     * Diagrams are attached to the page, and also shown in the body: AGIR's reference pages have no slot for them.
-     *
-     * @param list<array{type: string, content: string}> $diagrams
-     */
-    private function diagramSection(array $diagrams, string $prefix): string
-    {
-        if ($diagrams === []) {
-            return '';
-        }
-        $out = '<h2>Diagrams</h2>';
-        foreach ($diagrams as $i => $diagram) {
-            $out .= sprintf('<p><ac:image ac:align="center"><ri:attachment ri:filename="%s-%d.png" /></ac:image></p>', $this->e($prefix), $i + 1);
-        }
-
-        return $out;
-    }
-
-    /**
-     * @param array<string, mixed> $model
-     *
-     * @return list<string>
-     */
-    private function plan(array $model, JiraSyncOptions $options, Selection $selection): array
-    {
-        $lines = [];
-        foreach ($model['epics'] as $e => $epic) {
-            $lines[] = $this->planLine($selection, "/epics/$e", $epic['displayTitle'], $epic, 'Jira epic', 0);
-            foreach ($epic['technicalStories'] as $t => $ts) {
-                $lines[] = $this->planLine($selection, "/epics/$e/technicalStories/$t", $ts['displayTitle'], $ts, 'Jira story', 1);
-                foreach ($ts['subtasks'] as $s => $sub) {
-                    $lines[] = $this->planLine($selection, "/epics/$e/technicalStories/$t/subtasks/$s", $sub['displayTitle'], $sub, 'sub-task', 2);
-                }
-            }
-        }
-        $lines[] = sprintf('Blocks links: %d dependency(ies) to check; the dependencies page would be written', count($model['dependencies']));
-        $lines[] = sprintf('Jira projects %s / %s, fix version %s', $options->epicProject, $options->storyProject, $options->fixVersion ?? '-');
-
-        return $lines;
-    }
-
-    /**
-     * One line of the dry run: what is written for the node, or that it is skipped.
-     *
-     * @param array<string, mixed> $node
-     */
-    private function planLine(Selection $selection, string $path, string $title, array $node, string $kind, int $depth): string
-    {
-        $indent = str_repeat('  ', $depth);
-        if (!$selection->includes($path)) {
-            return sprintf('%s%s: not selected, skipped', $indent, $title);
-        }
-        $what = ($node['ticket'] ?? '') !== '' ? 'Jira known' : 'would create '.$kind;
-
-        return sprintf('%s%s: %s, page %s', $indent, $title, $what, ($node['pageLink'] ?? '') !== '' ? 'would update' : 'would create');
     }
 
     /**
@@ -374,25 +414,61 @@ final class AgirPublisher implements PublisherInterface
         return $this->repository->save($request->documentId, $this->writeBack->apply($stored->data, $updates), 'agir', $stored->version);
     }
 
-    private function jiraMacro(?string $key): string
+    /**
+     * @param array<string, mixed> $model
+     *
+     * @return list<string>
+     */
+    private function plan(array $model, Selection $selection, bool $withTickets): array
     {
-        if ($key === null || $key === '') {
-            return '-';
+        $lines = [];
+        foreach ($model['epics'] as $e => $epic) {
+            $lines[] = $this->planLine($selection, "/epics/$e", $epic['displayTitle'], $epic, $withTickets, 0);
+            foreach ($epic['technicalStories'] as $t => $ts) {
+                $lines[] = $this->planLine($selection, "/epics/$e/technicalStories/$t", $ts['displayTitle'], $ts, $withTickets, 1);
+                foreach ($ts['subtasks'] as $s => $sub) {
+                    $lines[] = $this->planLine($selection, "/epics/$e/technicalStories/$t/subtasks/$s", $sub['displayTitle'], $sub, $withTickets, 2);
+                }
+            }
         }
+        $lines[] = $withTickets
+            ? 'Jira tickets: created when missing (CFPOPR epics, CFPOBT stories and sub-tasks)'
+            : 'Jira tickets: not written (the box is unticked)';
+        if ($withTickets && $selection->isAll()) {
+            $lines[] = sprintf('Blocks links: %d dependency(ies) to check', count($model['dependencies']));
+        } elseif ($withTickets) {
+            $lines[] = 'Blocks links: only between the chosen stories';
+        }
+        $lines[] = $selection->isAll()
+            ? 'Dependencies page: not written by the token path yet'
+            : 'Dependencies page: not selected, skipped';
 
-        return sprintf('<ac:structured-macro ac:name="jira" ac:schema-version="1"><ac:parameter ac:name="key">%s</ac:parameter></ac:structured-macro>', $this->e($key));
+        return $lines;
     }
 
-    private function firstSentence(string $text): string
+    /**
+     * One line of the dry run: what is written for the node, or that it is skipped.
+     *
+     * @param array<string, mixed> $node
+     */
+    private function planLine(Selection $selection, string $path, string $title, array $node, bool $withTickets, int $depth): string
     {
-        $flat = trim((string) preg_replace('/\s+/', ' ', $text));
+        $indent = str_repeat('  ', $depth);
+        if (!$selection->includes($path)) {
+            return sprintf('%s%s: not selected, skipped', $indent, $title);
+        }
+        $page = 'would create or update the page';
+        $ticket = $withTickets && ($node['ticket'] ?? '') === '' ? ', would create the Jira ticket' : '';
 
-        return preg_match('/^(.+?[.!?])(\s|$)/u', $flat, $m) ? $m[1] : $flat;
+        return sprintf('%s%s: %s%s', $indent, $title, $page, $ticket);
     }
 
-    private function e(string $text): string
+    /** A template as typed: its id or its URL. Empty means the default. */
+    private function option(PublishRequest $request, string $name, string $default): string
     {
-        return htmlspecialchars($text, ENT_QUOTES | ENT_XML1, 'UTF-8');
+        $value = trim((string) ($request->options[$name] ?? ''));
+
+        return $value !== '' ? $value : $default;
     }
 
     private function pageId(string $value): ?string

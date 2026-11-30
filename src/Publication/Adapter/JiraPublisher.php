@@ -35,6 +35,10 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  */
 final class JiraPublisher implements PublisherInterface
 {
+    /** Jira's own limit is 32,767 characters: the description is kept below it */
+    private const JIRA_DESCRIPTION_LIMIT = 32000;
+    private const FULL_DESCRIPTION_FILE = 'description-complete.txt';
+
     public function __construct(
         private readonly DocumentModelBuilder $builder,
         private readonly DiagramAttachments $diagrams,
@@ -96,10 +100,19 @@ final class JiraPublisher implements PublisherInterface
 
         $format = (string) ($model['format'] ?? 'markdown');
         $sync = new JiraTicketSynchronizer($jira);
+        /** @var list<string> $messages */
         $messages = [];
         $updates = [];
         $ticketByRef = [];
         $status = 'done';
+        // the lines of the run so far go to the progress of the run, in order
+        $flushed = 0;
+        $flush = function () use (&$messages, &$flushed, $request): void {
+            foreach (array_slice($messages, $flushed) as $line) {
+                $request->report($line);
+            }
+            $flushed = count($messages);
+        };
         try {
             $selection = Selection::fromOption((string) ($request->options['select'] ?? ''), $request->document);
         } catch (\InvalidArgumentException $e) {
@@ -119,6 +132,7 @@ final class JiraPublisher implements PublisherInterface
 
         try {
             foreach ($model['epics'] as $e => $epic) {
+                $flush();
                 if (!$selection->includes("/epics/$e")) {
                     $messages[] = sprintf('%s: not selected, skipped', $epic['displayTitle']);
                     continue;
@@ -140,6 +154,7 @@ final class JiraPublisher implements PublisherInterface
                 $ticketByRef[$epic['reference']] = $epicKey;
 
                 foreach ($epic['technicalStories'] as $t => $ts) {
+                    $flush();
                     if (!$selection->includes("/epics/$e/technicalStories/$t")) {
                         $messages[] = sprintf('%s: not selected, skipped', $ts['displayTitle']);
                         continue;
@@ -154,6 +169,7 @@ final class JiraPublisher implements PublisherInterface
                     $ticketByRef[$ts['reference']] = $tsKey;
 
                     foreach ($ts['subtasks'] as $s => $sub) {
+                        $flush();
                         if (!$selection->includes("/epics/$e/technicalStories/$t/subtasks/$s")) {
                             $messages[] = sprintf('%s: not selected, skipped', $sub['displayTitle']);
                             continue;
@@ -179,6 +195,7 @@ final class JiraPublisher implements PublisherInterface
             $messages[] = 'STOP: '.$e->getMessage();
             $status = 'failed';
         } finally {
+            $flush();
             $this->save($request, $stored, $updates);
         }
 
@@ -209,10 +226,35 @@ final class JiraPublisher implements PublisherInterface
             $updates[$path] = ($updates[$path] ?? []) + ['ticket' => $key];
         }
 
+        // Jira refuses a description over 32,767 characters: the full text goes in an attachment, the description keeps a part
+        if (mb_strlen($description) > self::JIRA_DESCRIPTION_LIMIT) {
+            $full = $description;
+            $description = $this->shortenDescription($full);
+            $files['attachments'][] = ['filename' => self::FULL_DESCRIPTION_FILE, 'bytes' => $full];
+            $messages[] = sprintf('Jira %s: the description is %d characters, Jira keeps %d: the full text is attached as %s', $key, mb_strlen($full), mb_strlen($description), self::FULL_DESCRIPTION_FILE);
+        }
+
         $jira->updateIssue($key, ['summary' => mb_substr((string) $node['displayTitle'], 0, 255), 'description' => $description]);
         $this->attach($jira, $key, $files, $messages);
 
         return $key;
+    }
+
+    /**
+     * A description cut to the room Jira leaves, at the end of a line when there is one, with a pointer to the attachment
+     * that holds the whole text.
+     */
+    private function shortenDescription(string $full): string
+    {
+        $note = sprintf("\n\n_The full text is in the attachment %s._", self::FULL_DESCRIPTION_FILE);
+        $room = self::JIRA_DESCRIPTION_LIMIT - mb_strlen($note);
+        $head = mb_substr($full, 0, $room);
+        $lastBreak = mb_strrpos($head, "\n");
+        if ($lastBreak !== false && $lastBreak > $room / 2) {
+            $head = mb_substr($head, 0, $lastBreak);
+        }
+
+        return rtrim($head).$note;
     }
 
     /**

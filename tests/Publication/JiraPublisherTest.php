@@ -94,7 +94,7 @@ final class JiraPublisherTest extends TestCase
             if (str_contains($url, '/rest/api/2/search')) {
                 return new MockResponse('{"issues":[]}');
             }
-            if ($method === 'POST' && str_contains($url, '/rest/api/2/issue')) {
+            if ($method === 'POST' && str_contains($url, '/rest/api/2/issue') && !str_contains($url, '/attachments')) {
                 $project = (string) ($body['fields']['project']['key'] ?? '');
                 $key = $project === 'CFPOPR' ? 'CFPOPR-1' : sprintf('CFPOBT-%d', ++$next + 1);
 
@@ -106,6 +106,12 @@ final class JiraPublisherTest extends TestCase
             if ($method === 'GET' && str_contains($url, '?fields=issuelinks')) {
                 return new MockResponse('{"fields":{"issuelinks":[]}}');
             }
+            if ($method === 'GET' && str_contains($url, '?fields=attachment')) {
+                return new MockResponse('{"fields":{"attachment":[]}}');
+            }
+            if ($method === 'POST' && str_contains($url, '/attachments')) {
+                return new MockResponse('[]');
+            }
 
             return new MockResponse('{"errorMessages":["unexpected call"]}', ['http_code' => 500]);
         });
@@ -114,6 +120,23 @@ final class JiraPublisherTest extends TestCase
     private function request(bool $dryRun, array $document): PublishRequest
     {
         return new PublishRequest('20261123_demo', $document, ['epicProject' => 'CFPOPR', 'storyProject' => 'CFPOBT'], $dryRun);
+    }
+
+    public function testADescriptionOverJiraLimitIsShortenedAndTheFullTextIsAttached(): void
+    {
+        $document = $this->document();
+        $document['epics'][0]['technicalStories'][0]['subtasks'][0]['how'] = str_repeat("- [ ] a long step of the analysis\n", 2000);
+        $log = [];
+
+        $result = $this->publisher($this->jira($log), 'secret-token', $document)->publish($this->request(false, $document));
+
+        self::assertSame('done', $result->status, implode("\n", $result->messages));
+        $puts = array_values(array_filter($log, static fn (array $call): bool => $call['method'] === 'PUT'));
+        $description = (string) end($puts)['body']['fields']['description'];
+        self::assertLessThanOrEqual(32000, mb_strlen($description));
+        self::assertStringContainsString('description-complete.txt', $description);
+        $uploads = array_filter($log, static fn (array $call): bool => $call['method'] === 'POST' && str_contains($call['url'], '/attachments'));
+        self::assertNotEmpty($uploads, 'the full text is uploaded as an attachment');
     }
 
     public function testADryRunSendsNothing(): void

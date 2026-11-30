@@ -236,6 +236,9 @@ p.help { margin: 4px 0 12px; }
 .field textarea { min-height: 96px; resize: vertical; line-height: 1.5; }
 .field textarea.code { font-family: var(--mono); font-size: 12.5px; background: var(--code-bg); min-height: 180px; }
 .field.wide { display: flex; }
+.field.checkbox { flex-direction: row; align-items: center; gap: 8px; }
+.field.checkbox input[type="checkbox"] { width: auto; height: auto; padding: 0; margin: 0; flex: none; accent-color: var(--primary); }
+.field.checkbox > span { font-size: 13px; font-weight: 600; color: var(--text-2); }
 input.readonly, select:disabled { background: var(--surface-2) !important; color: var(--muted) !important; cursor: not-allowed; }
 
 /* repeatable list */
@@ -267,7 +270,7 @@ button.add:hover { background: var(--primary-soft); color: var(--primary); borde
 .savebar .hint { color: var(--muted); font-size: 12.5px; margin-right: auto; }
 
 /* ---------- publish ---------- */
-.publish-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.publish-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 860px) { .publish-grid { grid-template-columns: minmax(0, 1fr); } }
 .format-cards { display: grid; gap: 8px; }
 .format-card {

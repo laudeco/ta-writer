@@ -30,7 +30,9 @@
                 <input type="hidden" name="format" value="{{ format }}">
                 {% for name, answer in answers %}<input type="hidden" name="options[{{ name }}]" value="{{ answer }}">{% endfor %}
                 <input type="hidden" name="confirm" value="1">
-                {% if format in ['confluence', 'agir'] %}
+                {% if format == 'agir' %}
+                    <button type="submit" class="primary" data-busy="Writing to AGIR…">Confirm: write {{ scope.pages }} {{ scope.pages == 1 ? 'page' : 'pages' }} to AGIR</button>
+                {% elseif format == 'confluence' %}
                     <button type="submit" class="primary" data-busy="Publishing…">Confirm: write {{ scope.pages }} {{ scope.pages == 1 ? 'page' : 'pages' }} to Confluence space {{ scope.space }}{% if scope.root %} under {{ scope.root }}{% endif %}</button>
                 {% elseif format == 'jira' %}
                     <button type="submit" class="primary">Confirm: write {{ scope.pages }} {{ scope.pages == 1 ? 'ticket' : 'tickets' }} to Jira</button>
@@ -61,7 +63,7 @@
         <div class="card-head">
             <div><h2>Options</h2><p>Answers this format needs.</p></div>
         </div>
-        <form method="post" action="/documents/{{ id }}/publish">
+        <form method="post" action="/documents/{{ id }}/publish" id="publish-options">
             <input type="hidden" name="format" value="{{ format }}">
             {% for option in options %}
                 {% if option.name == 'select' %}
@@ -83,6 +85,11 @@
                         </div>
                         <small class="muted">A chosen page is written with its parents, which are always written with it.</small>
                     </div>
+                {% elseif option.type == 'checkbox' %}
+                    <label class="field checkbox">
+                        <input type="checkbox" name="options[{{ option.name }}]" value="1"{% if answers[option.name] is defined and answers[option.name] == '1' %} checked{% endif %}>
+                        <span>{{ option.label }}</span>
+                    </label>
                 {% else %}
                     <label class="field">
                         <span>{{ option.label }}{% if option.required %} <span class="req">*</span>{% endif %}</span>
@@ -92,7 +99,7 @@
             {% else %}
                 <p class="muted">No option for this format.</p>
             {% endfor %}
-            <p class="help">Tokens are read from .env.local, never from this page: CONFLUENCE_PAT for Confluence and AGIR, JIRA_PAT for Jira. The README explains how to create them.</p>
+            <p class="help">Tokens are read from .env.local, never from this page: CONFLUENCE_PAT for Confluence, JIRA_PAT for Jira. AGIR uses CONFLUENCE_AGIR_PAT from .env.local: no browser, no export file. The README explains the setup.</p>
             <div class="toolbar" style="margin-top:6px">
                 <button type="submit" name="dry" value="1" data-busy="Preparing the dry run…">Dry run</button>
                 <span class="muted small">Shows what would be written. Nothing is written.</span>
