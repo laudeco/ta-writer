@@ -28,9 +28,10 @@ final class FallbackDiagramExporter implements DiagramExporterInterface
         }
 
         return $this->fallback->export($diagram, $basename)->withWarning(sprintf(
-            '%s: not handled as %s, written as %s',
+            '%s: not handled as %s%s, written as %s',
             $basename,
             $this->primary->name(),
+            $export->reason !== '' ? ' ('.$export->reason.')' : '',
             $this->fallback->name(),
         ));
     }

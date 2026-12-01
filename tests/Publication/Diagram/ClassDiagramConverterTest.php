@@ -59,10 +59,21 @@ final class ClassDiagramConverterTest extends TestCase
         self::assertStringContainsString("abstract class Box<T> {\n  +List<T> items\n}", $plantuml);
     }
 
+    public function testFreeStereotypesStyleFillAndIgnoredStyling(): void
+    {
+        $mermaid = "classDiagram\n  class Repo {\n    <<interface, vendor League>>\n    +find() X\n  }\n  class Svc {\n    <<existing, changed: v2>>\n  }\n"
+            ."  style Svc fill:#d4f7d4,stroke:#2e7d32,color:#1b5e20\n  classDef green fill:#0f0\n  click Svc href \"http://x\"";
+
+        $plantuml = (new ClassDiagramConverter())->convert($mermaid);
+
+        self::assertStringContainsString("interface Repo <<vendor League>> {\n  +find() X\n}", $plantuml);
+        self::assertStringContainsString('class Svc <<existing, changed: v2>> #d4f7d4', $plantuml);
+    }
+
     public function testALineWithNoEquivalentIsNotConverted(): void
     {
         $this->expectException(UnsupportedMermaidException::class);
 
-        (new ClassDiagramConverter())->convert("classDiagram\n  class A\n  click A href \"http://x\"");
+        (new ClassDiagramConverter())->convert("classDiagram\n  class A\n  namespace Shop {");
     }
 }

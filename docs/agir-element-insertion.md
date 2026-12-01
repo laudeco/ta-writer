@@ -79,7 +79,7 @@ choisie ne sait pas traiter (type de diagramme ou ligne non convertible) est éc
 Ajouter une méthode : une classe qui implémente `App\Publication\Diagram\DiagramExporterInterface` avec
 `#[AutoconfigureTag('app.diagram_exporter')]`, puis son `name()` dans `app.diagram_export`. Ajouter un type de
 diagramme PlantUML : une classe qui implémente `MermaidToPlantUmlConverterInterface` (taguée automatiquement).
-Convertis aujourd'hui : `classDiagram`, `sequenceDiagram`.
+Convertis aujourd'hui : `classDiagram` (stéréotypes libres, `style X fill:` gardé en couleur de fond, styles et liens ignorés), `sequenceDiagram`, `flowchart`/`graph` (boîtes, décisions, bases, sous-graphes, libellés d'arêtes). Le motif d'un repli sur l'image est écrit dans le résultat de la publication.
 
 ## Vérifié sur l'instance
 

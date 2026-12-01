@@ -10,6 +10,7 @@ use App\Publication\Diagram\DiagramExporterFactory;
 use App\Publication\Diagram\DiagramExporterInterface;
 use App\Publication\Diagram\FallbackDiagramExporter;
 use App\Publication\Diagram\PlantUml\ClassDiagramConverter;
+use App\Publication\Diagram\PlantUml\FlowchartConverter;
 use App\Publication\Diagram\PlantUml\SequenceDiagramConverter;
 use App\Publication\Diagram\PlantUmlDiagramExporter;
 use PHPUnit\Framework\TestCase;
@@ -28,8 +29,13 @@ final class DiagramExportersTest extends TestCase
 
     public function testPlantUmlExporterDoesNotHandleAnotherTypeOrAnUnconvertibleLine(): void
     {
-        self::assertFalse($this->plantUml()->export(new Diagram('mermaid', "flowchart LR\n  A --> B"), 'd')->isSupported());
-        self::assertFalse($this->plantUml()->export(new Diagram('mermaid', "classDiagram\n  click A href \"x\""), 'd')->isSupported());
+        $other = $this->plantUml()->export(new Diagram('mermaid', "erDiagram\n  A ||--o{ B : has"), 'd');
+        $line = $this->plantUml()->export(new Diagram('mermaid', "classDiagram\n  namespace Shop {"), 'd');
+
+        self::assertFalse($other->isSupported());
+        self::assertSame('no PlantUML converter for a erDiagram', $other->reason);
+        self::assertFalse($line->isSupported());
+        self::assertStringContainsString('namespace Shop', $line->reason);
     }
 
     public function testFallbackWritesWhatTheChosenExporterDoesNotHandle(): void
@@ -38,12 +44,12 @@ final class DiagramExportersTest extends TestCase
         $exporter = new FallbackDiagramExporter($this->plantUml(), $image);
 
         $handled = $exporter->export(new Diagram('mermaid', "classDiagram\n  class A"), 'd');
-        $fallen = $exporter->export(new Diagram('mermaid', "flowchart LR\n  A --> B"), 'd');
+        $fallen = $exporter->export(new Diagram('mermaid', "erDiagram\n  A ||--o{ B : has"), 'd');
 
         self::assertFalse($handled->needsPage());
         self::assertTrue($fallen->needsPage());
         self::assertSame('<img 42>', $fallen->html('42'));
-        self::assertSame(['d: not handled as plantuml, written as image'], $fallen->warnings);
+        self::assertSame(['d: not handled as plantuml (no PlantUML converter for a erDiagram), written as image'], $fallen->warnings);
     }
 
     public function testFactoryBuildsTheExporterTheConfigurationNames(): void
@@ -67,7 +73,7 @@ final class DiagramExportersTest extends TestCase
 
     private function plantUml(): PlantUmlDiagramExporter
     {
-        return new PlantUmlDiagramExporter([new ClassDiagramConverter(), new SequenceDiagramConverter()]);
+        return new PlantUmlDiagramExporter([new ClassDiagramConverter(), new SequenceDiagramConverter(), new FlowchartConverter()]);
     }
 
     private function exporter(string $name, DiagramExport $export): DiagramExporterInterface

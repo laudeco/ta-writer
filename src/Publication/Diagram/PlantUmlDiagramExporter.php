@@ -36,11 +36,13 @@ final class PlantUmlDiagramExporter implements DiagramExporterInterface
             }
             try {
                 return DiagramExport::inline('<p>'.EditorFormat::plantuml($converter->convert($diagram->content)).'</p>');
-            } catch (UnsupportedMermaidException) {
-                return DiagramExport::unsupported();
+            } catch (UnsupportedMermaidException $e) {
+                return DiagramExport::unsupported($e->getMessage());
             }
         }
 
-        return DiagramExport::unsupported();
+        $type = strtok(trim($diagram->content), " \t\r\n");
+
+        return DiagramExport::unsupported(sprintf('no PlantUML converter for a %s', $type !== false ? $type : 'diagram'));
     }
 }

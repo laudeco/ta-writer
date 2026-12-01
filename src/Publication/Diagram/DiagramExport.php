@@ -21,6 +21,7 @@ final class DiagramExport
         private readonly \Closure $html,
         public readonly array $attachments,
         public readonly array $warnings,
+        public readonly string $reason = '',
     ) {
     }
 
@@ -42,9 +43,9 @@ final class DiagramExport
     }
 
     /** The exporter does not handle this diagram: another exporter may. */
-    public static function unsupported(): self
+    public static function unsupported(string $reason = ''): self
     {
-        return new self(false, static fn (): string => '', [], []);
+        return new self(false, static fn (): string => '', [], [], $reason);
     }
 
     /** The exporter handles this diagram but could not write it: nothing goes in the page, and the reason is reported. */
@@ -55,7 +56,7 @@ final class DiagramExport
 
     public function withWarning(string $warning): self
     {
-        return new self($this->supported, $this->html, $this->attachments, [...$this->warnings, $warning]);
+        return new self($this->supported, $this->html, $this->attachments, [...$this->warnings, $warning], $this->reason);
     }
 
     public function isSupported(): bool
