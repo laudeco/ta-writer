@@ -46,6 +46,17 @@ final class EditorFormat
         );
     }
 
+    /** A PlantUML macro (plain-text body: the PlantUML source, from @startuml to @enduml). */
+    public static function plantuml(string $source): string
+    {
+        return sprintf(
+            '<table class="wysiwyg-macro" data-macro-name="plantuml" data-macro-schema-version="1" '
+            .'aria-label="plantuml macro" data-macro-body-type="PLAIN_TEXT">'
+            .'<tr><td class="wysiwyg-macro-body"><pre>%s</pre></td></tr></table>',
+            self::text($source),
+        );
+    }
+
     /** A warning panel (the `>` quotes of the TA). */
     public static function warning(string $innerHtml): string
     {

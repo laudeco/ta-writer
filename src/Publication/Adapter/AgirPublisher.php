@@ -11,7 +11,9 @@ use App\Publication\Agir\EditorFormat;
 use App\Publication\Agir\StorageTemplate;
 use App\Publication\Agir\TaPageContent;
 use App\Publication\Confluence\AgirActionClient;
-use App\Publication\Confluence\DiagramAttachments;
+use App\Publication\Diagram\Diagram;
+use App\Publication\Diagram\DiagramExport;
+use App\Publication\Diagram\DiagramExporterInterface;
 use App\Publication\DocumentWriteBack;
 use App\Publication\OptionDefinition;
 use App\Publication\PublisherInterface;
@@ -34,7 +36,8 @@ use App\Storage\TaRepositoryInterface;
  *     and Blocks links are made between the chosen stories;
  *  3. every key and page link is written back into the analysis in one new version, even when the run stopped halfway.
  *
- * Not written by this path yet, and said in the result: diagrams and resources (attachments), the Technical Analyst
+ * The diagrams are written the way app.diagram_export says (an attached image, a PlantUML macro, ...).
+ * Not written by this path yet, and said in the result: resources (attachments), the Technical Analyst
  * (a user link), the dependencies page (its storage is not verified in the editor).
  * Dry run: reads the reference pages and the parent page, writes nothing, and reports what would be done.
  */
@@ -49,7 +52,7 @@ final class AgirPublisher implements PublisherInterface
         private readonly DocumentWriteBack $writeBack,
         private readonly TaRepositoryInterface $repository,
         private readonly AgirActionClient $client,
-        private readonly DiagramAttachments $diagrams,
+        private readonly DiagramExporterInterface $diagramExporter,
         private readonly ReferenceResolver $references,
         private readonly string $confluenceOrigin,
         private readonly string $jiraBaseUrl,
@@ -278,21 +281,27 @@ final class AgirPublisher implements PublisherInterface
      * The cells come from the content of the node, the body from the reference page of its kind.
      *
      * @param array<string, mixed>                                                                                                    $raw     the node in the analysis
-     * @param array{files: array<string, string>, attachments: list<array{filename: string, bytes: string}>, warnings: list<string>} $files the diagrams of the node, rendered
+     * @param list<DiagramExport>                                                                                                     $files   the diagrams of the node, exported
      * @param array{cells: array<string, string>, optional: list<string>, panels: list<string>, skipped: list<string>} $content
      * @param array<string, array<string, mixed>>                                                                                     $updates
      * @param list<string>                                                                                                            $messages
      * @param array<string, string>                                                                                                   $parentTitles
-     * @param array<string, string>                                                                                                   $bodies  storage of the reference pages, by id
+     * @param array<string, array{storage: string, labels: list<string>}>                                                           $bodies  the reference pages (storage and labels), by id
      *
      * @return string|null the id of the page, or null when it is not written (see the messages)
      */
     private function writeNode(string $space, string $parentId, string $title, array $content, string $templateId, array $raw, string $path, array $files, array &$updates, array &$messages, array &$parentTitles, array &$bodies): ?string
     {
-        $storage = $bodies[$templateId] ??= $this->client->storageOf($templateId, $space);
+        $template = $bodies[$templateId] ??= $this->client->templateOf($templateId, $space);
+        $storage = $template['storage'];
         $body = (new StorageTemplate())->apply($storage, $content['cells'], $content['optional']).implode('', $content['panels']);
         foreach ($content['skipped'] as $line) {
             $messages[] = sprintf('%s: %s', $title, $line);
+        }
+        // diagrams that stand alone (a macro) go in the body at once; the ones that point to attachments wait for the page
+        $pending = array_filter($files, static fn (DiagramExport $export): bool => $export->needsPage()) !== [];
+        if (!$pending) {
+            $body .= $this->diagramPanel($files, '');
         }
         if ($parentId === '') {
             throw new \RuntimeException(sprintf('%s: its parent page is not written, so it has nowhere to go.', $title));
@@ -312,21 +321,18 @@ final class AgirPublisher implements PublisherInterface
                 return null;
             }
             $parentTitle = $parentTitles[$parentId] ??= $this->client->pageTitle($parentId);
-            $id = $this->client->createChild($space, $parentId, $parentTitle, $title, $body);
+            $id = $this->client->createChild($space, $parentId, $parentTitle, $title, $body, $template['labels']);
             $status = 'created';
         }
         $messages[] = sprintf('%s: page %s', $title, $status);
-        if ($files['attachments'] !== []) {
-            foreach ($files['attachments'] as $attachment) {
+        if ($files !== [] && $pending) {
+            $attached = array_merge(...array_map(static fn (DiagramExport $export): array => $export->attachments, $files));
+            foreach ($attached as $attachment) {
                 $this->client->attach($id, $attachment['filename'], $attachment['bytes']);
                 $messages[] = sprintf('%s: %s attached', $title, $attachment['filename']);
             }
             // the images are added once the page exists and its attachments are there
-            $images = implode('', array_map(
-                static fn (array $attachment): string => '<p>'.EditorFormat::attachedImage($id, $attachment['filename']).'</p>',
-                $files['attachments'],
-            ));
-            $this->client->update($id, $body.EditorFormat::panel('Diagrams', EditorFormat::PANEL_COLORS[2], $images));
+            $this->client->update($id, $body.$this->diagramPanel($files, $id));
         }
         $updates[$path] = ($updates[$path] ?? []) + ['pageLink' => sprintf('%s/spaces/%s/pages/%s', rtrim($this->confluenceOrigin, '/'), $space, $id)];
 
@@ -334,21 +340,37 @@ final class AgirPublisher implements PublisherInterface
     }
 
     /**
-     * The diagrams of a node rendered to PNG; the ones that do not render are reported in the messages.
+     * The diagrams of a node, exported the way the configuration says; their warnings go in the messages.
      *
      * @param list<array{type: string, content: string}> $diagrams
      * @param list<string>                               $messages
      *
-     * @return array{files: array<string, string>, attachments: list<array{filename: string, bytes: string}>, warnings: list<string>}
+     * @return list<DiagramExport>
      */
     private function diagramFiles(array $diagrams, string $prefix, array &$messages): array
     {
-        $files = $diagrams === [] ? ['files' => [], 'attachments' => [], 'warnings' => []] : $this->diagrams->collect($diagrams, $prefix);
-        foreach ($files['warnings'] as $warning) {
-            $messages[] = 'warning: '.$warning;
+        $exports = [];
+        foreach ($diagrams as $i => $raw) {
+            $export = $this->diagramExporter->export(Diagram::fromArray($raw), sprintf('%s-%d', $prefix, $i + 1));
+            foreach ($export->warnings as $warning) {
+                $messages[] = 'warning: '.$warning;
+            }
+            $exports[] = $export;
         }
 
-        return $files;
+        return $exports;
+    }
+
+    /**
+     * The "Diagrams" panel of a page, or nothing when no diagram was written.
+     *
+     * @param list<DiagramExport> $exports
+     */
+    private function diagramPanel(array $exports, string $pageId): string
+    {
+        $html = implode('', array_map(static fn (DiagramExport $export): string => $export->html($pageId), $exports));
+
+        return $html === '' ? '' : EditorFormat::panel('Diagrams', EditorFormat::PANEL_COLORS[2], $html);
     }
 
     /**

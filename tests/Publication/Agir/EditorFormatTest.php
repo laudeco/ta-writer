@@ -28,6 +28,15 @@ final class EditorFormatTest extends TestCase
         self::assertStringContainsString('<pre>SELECT a &lt; b FROM t</pre>', $html);
     }
 
+    public function testPlantumlEscapesTheSourceInAPlainTextMacro(): void
+    {
+        $html = EditorFormat::plantuml("@startuml\nclass A <<final>>\nA --> B\n@enduml");
+
+        self::assertStringContainsString('data-macro-name="plantuml"', $html);
+        self::assertStringContainsString('data-macro-body-type="PLAIN_TEXT"', $html);
+        self::assertStringContainsString("<pre>@startuml\nclass A &lt;&lt;final&gt;&gt;\nA --&gt; B\n@enduml</pre>", $html);
+    }
+
     public function testJiraMacroIsAPlaceholderWithItsDefinition(): void
     {
         $html = EditorFormat::jira('CFPOBT-18045');

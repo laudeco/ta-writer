@@ -69,6 +69,32 @@ final class AgirActionClientTest extends TestCase
         self::assertSame('X-Atlassian-Token: no-check', $sent[1]['xsrf']);
     }
 
+    public function testCreateChildSendsTheLabelsOfTheTemplate(): void
+    {
+        $sent = [];
+        $client = $this->client([
+            new MockResponse(self::CREATE_HTML, ['http_code' => 200]),
+            new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location: /spaces/CFDITS/pages/777/Title']]),
+        ], $sent);
+
+        $client->createChild('CFDITS', '1', 'Parent', 'Child', '<p>b</p>', ['andocpbl', 'an_tbl_ts']);
+
+        self::assertSame('andocpbl an_tbl_ts', $sent[1]['body']['labelsString']);
+    }
+
+    public function testCreateChildWithoutLabelsLeavesTheFormLabelsAlone(): void
+    {
+        $sent = [];
+        $client = $this->client([
+            new MockResponse(self::CREATE_HTML, ['http_code' => 200]),
+            new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location: /spaces/CFDITS/pages/777/Title']]),
+        ], $sent);
+
+        $client->createChild('CFDITS', '1', 'Parent', 'Child', '<p>b</p>');
+
+        self::assertArrayNotHasKey('labelsString', $sent[1]['body']);
+    }
+
     public function testCreateChildFailsWhenNoPageIdComesBack(): void
     {
         $client = $this->client([
@@ -153,6 +179,25 @@ final class AgirActionClientTest extends TestCase
 
         self::assertSame('<p>old</p>', $storage);
         self::assertStringContainsString('/pages/templates2/editpagetemplate.action?entityId=3304849414&key=CFDITS', $sent[0]['url']);
+    }
+
+    public function testTemplateOfReadsTheLabelsOfTheTemplate(): void
+    {
+        $html = '<html><body><form id="editpagetemplate"><input type="hidden" name="labelsString" id="createPageLabelsString" '
+            .'value="andocpbl alphasprintbacklog  andoctbl an_tbl_ts"><textarea id="wysiwygTextarea" name="wysiwygContent">&lt;p&gt;t&lt;/p&gt;</textarea></form></body></html>';
+        $client = $this->client([new MockResponse($html, ['http_code' => 200])]);
+
+        $template = $client->templateOf('655556613', 'CFDITS');
+
+        self::assertSame('<p>t</p>', $template['storage']);
+        self::assertSame(['andocpbl', 'alphasprintbacklog', 'andoctbl', 'an_tbl_ts'], $template['labels']);
+    }
+
+    public function testATemplateWithoutLabelsHasNone(): void
+    {
+        $client = $this->client([new MockResponse(self::EDIT_HTML, ['http_code' => 200])]);
+
+        self::assertSame([], $client->templateOf('1942192145', 'CFDITS')['labels']);
     }
 
     public function testStorageOfReadsATemplateIdOfTheSpace(): void

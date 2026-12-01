@@ -12,6 +12,11 @@ parameters:
     app.agir_template_epic: '1942192145'
     app.agir_template_technical_story: '655556613'
     app.agir_template_subtask: '3304849414'
+    # How the AGIR publication writes the diagrams of a node: 'image' (PNG attached to the page) or 'plantuml' (the
+    # PlantUML macro, the Mermaid source converted). A new method = one DiagramExporterInterface class, tagged
+    # app.diagram_exporter, and its name here. What the chosen method does not handle is written with the fallback.
+    app.diagram_export: 'image'
+    app.diagram_export_fallback: 'image'
 
 services:
     _defaults:
@@ -24,6 +29,8 @@ services:
             tags: ['app.validation_rule']
         App\Publication\PublisherInterface:
             tags: ['app.publisher']
+        App\Publication\Diagram\PlantUml\MermaidToPlantUmlConverterInterface:
+            tags: ['app.mermaid_to_plantuml']
 
     App\:
         resource: '../src/'
@@ -40,6 +47,11 @@ services:
             - '../src/Publication/ExportPath.php'
             - '../src/Ui/Form/FieldNode.php'
             - '../src/Render/Mermaid/MermaidRenderException.php'
+            # value objects, and the exporter the factory builds around the chosen ones
+            - '../src/Publication/Diagram/Diagram.php'
+            - '../src/Publication/Diagram/DiagramExport.php'
+            - '../src/Publication/Diagram/FallbackDiagramExporter.php'
+            - '../src/Publication/Diagram/PlantUml/UnsupportedMermaidException.php'
             # built per run from the options of the publication (they need a base URL and a token)
             - '../src/Publication/Confluence/ConfluencePagePublisher.php'
             - '../src/Publication/Confluence/HttpConfluenceClient.php'
@@ -85,6 +97,20 @@ services:
             $cacheDir: '%app.mermaid_cache%'
             $mmdcBin: '%env(MMDC_BIN)%'
             $puppeteerConfig: '%env(default::MMDC_PUPPETEER_CONFIG)%'
+
+    # the exporters are every service tagged app.diagram_exporter; the factory picks the ones the parameters name
+    App\Publication\Diagram\DiagramExporterFactory:
+        arguments:
+            $exporters: !tagged_iterator app.diagram_exporter
+            $selected: '%app.diagram_export%'
+            $fallback: '%app.diagram_export_fallback%'
+
+    App\Publication\Diagram\DiagramExporterInterface:
+        factory: ['@App\Publication\Diagram\DiagramExporterFactory', 'create']
+
+    App\Publication\Diagram\PlantUmlDiagramExporter:
+        arguments:
+            $converters: !tagged_iterator app.mermaid_to_plantuml
 
     App\Publication\Adapter\JsonPublisher:
         arguments:

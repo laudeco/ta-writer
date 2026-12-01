@@ -46,6 +46,17 @@ final class AgirActionClient
      */
     public function storageOf(string $reference, string $spaceKey): string
     {
+        return $this->templateOf($reference, $spaceKey)['storage'];
+    }
+
+    /**
+     * A page template of the space, as the template editor shows it: its storage and its labels. The labels are the
+     * ones a page created from the template gets in the editor's create form.
+     *
+     * @return array{storage: string, labels: list<string>}
+     */
+    public function templateOf(string $reference, string $spaceKey): array
+    {
         if (preg_match('/entityId=(\d+)|^\s*(\d+)\s*$/', $reference, $m) !== 1) {
             throw new \RuntimeException(sprintf('"%s" is not a page template id or URL.', $reference));
         }
@@ -56,13 +67,16 @@ final class AgirActionClient
             throw new \RuntimeException(sprintf('AGIR page template %s has no editor content.', $entityId));
         }
 
-        return $storage;
+        return ['storage' => $storage, 'labels' => $this->labelsOf($html)];
     }
 
     /**
-     * Creates a child page of $parentId in $spaceKey and returns the id of the new page.
+     * Creates a child page of $parentId in $spaceKey and returns the id of the new page. The page gets $labels, as the
+     * create form of the editor does (its labelsString field).
+     *
+     * @param list<string> $labels
      */
-    public function createChild(string $spaceKey, string $parentId, string $parentTitle, string $title, string $storage): string
+    public function createChild(string $spaceKey, string $parentId, string $parentTitle, string $title, string $storage, array $labels = []): string
     {
         $html = $this->get(sprintf(
             '/pages/createpage.action?spaceKey=%s&fromPageId=%s',
@@ -78,7 +92,7 @@ final class AgirActionClient
             'spaceKey' => $spaceKey,
             'newSpaceKey' => $spaceKey,
             'titleWritten' => 'true',
-        ]);
+        ], $labels !== [] ? ['labelsString' => implode(' ', $labels)] : []);
 
         $location = $this->post('/pages/docreatepage.action', $fields);
         $pageId = $this->pageIdFrom($location);
@@ -342,6 +356,21 @@ final class AgirActionClient
         }
 
         return $fields;
+    }
+
+    /**
+     * The labels of an editor page (a template): the space-separated value of its labelsString field.
+     *
+     * @return list<string>
+     */
+    private function labelsOf(string $html): array
+    {
+        $xpath = new \DOMXPath($this->dom($html));
+        $field = $xpath->query('//input[@name="labelsString"]');
+        $node = $field !== false ? $field->item(0) : null;
+        $value = $node instanceof \DOMElement ? $node->getAttribute('value') : '';
+
+        return array_values(array_filter(preg_split('/\s+/', trim($value)) ?: [], static fn (string $label): bool => $label !== ''));
     }
 
     private function textareaById(string $html, string $id): ?string

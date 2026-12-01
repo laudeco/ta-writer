@@ -36,6 +36,7 @@ Chaque élément est écrit en format éditeur, ce que fait `App\Publication\Agi
 | Tableau SQL (IF/THEN, Key/Value, …) | `<table class="wrapped confluenceTable"><tbody>` avec `<th class="confluenceTh">` puis `<td class="confluenceTd">` | `EditorFormat::table` |
 | Ligne de détail (Name, Context, Point…) | `<tr><th class="confluenceTh">Libellé</th><td class="confluenceTd">…</td></tr>` | `EditorFormat::row` |
 | Image (diagramme mermaid) | `<img src="/download/attachments/PAGE/fichier.png?version=1&amp;api=v2" />`, **le fichier doit être attaché à la page** | `EditorFormat::attachedImage` |
+| Diagramme PlantUML | `<table class="wysiwyg-macro" data-macro-name="plantuml" data-macro-schema-version="1" aria-label="plantuml macro" data-macro-body-type="PLAIN_TEXT">` avec le source (`@startuml` … `@enduml`) échappé dans `<pre>` : rien à attacher | `EditorFormat::plantuml` |
 | Texte | `<p>…</p>`, texte échappé | `EditorFormat::paragraph` |
 
 Règles :
@@ -51,11 +52,34 @@ Règles :
 
 `App\Publication\Confluence\AgirActionClient` :
 - `editorPage($id)` : lit `wysiwygTextarea` et les champs de `editpageform` (GET `editpage.action`).
-- `createChild($space, $parentId, $parentTitle, $title, $storage)` : GET `createpage.action`, puis POST
+- `createChild($space, $parentId, $parentTitle, $title, $storage, $labels)` : GET `createpage.action`, puis POST
   `docreatepage.action` avec les champs cachés. Le `pageId` vient de l'en-tête `Location` de la réponse 302.
+  Les labels sont envoyés dans le champ `labelsString` (séparés par des espaces).
+- `templateOf($ref, $space)` : lit un template (GET `editpagetemplate.action`) : son `wysiwygTextarea` et ses labels
+  (champ caché `labelsString`, ex. `andocpbl alphasprintbacklog andoctbl an_tbl_ts` pour le template TS).
 - `update($id, $storage, $comment)` : relit les champs de `editpageform`, puis POST `doeditpage.action`.
 
 Un écrit ne suit jamais sa redirection. Un 401 ou 403 lève une erreur de jeton.
+
+## Labels des pages créées depuis un template
+
+Une page créée par le formulaire de création n'hérite pas du template : seul son corps est copié. Les labels du
+template sont donc lus (`templateOf`) et envoyés à la création (`labelsString`). Constaté : le template TS porte
+`andocpbl alphasprintbacklog andoctbl an_tbl_ts`. Non vérifié : que `docreatepage.action` applique `labelsString`
+sur cette instance (champ standard de Confluence, mais pas de page de test créée). Les pages déjà existantes
+ne sont pas modifiées par un `update`.
+
+## Diagrammes : méthode d'export
+
+Le paramètre `app.diagram_export` de `config/services.yaml` choisit comment les diagrammes Mermaid d'un nœud sont
+écrits : `image` (PNG attaché, défaut) ou `plantuml` (macro PlantUML, le Mermaid est converti). Ce que la méthode
+choisie ne sait pas traiter (type de diagramme ou ligne non convertible) est écrit avec `app.diagram_export_fallback`
+(`image`), avec un avertissement dans le résultat.
+
+Ajouter une méthode : une classe qui implémente `App\Publication\Diagram\DiagramExporterInterface` avec
+`#[AutoconfigureTag('app.diagram_exporter')]`, puis son `name()` dans `app.diagram_export`. Ajouter un type de
+diagramme PlantUML : une classe qui implémente `MermaidToPlantUmlConverterInterface` (taguée automatiquement).
+Convertis aujourd'hui : `classDiagram`, `sequenceDiagram`.
 
 ## Vérifié sur l'instance
 
