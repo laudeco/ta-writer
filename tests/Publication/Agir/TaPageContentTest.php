@@ -69,8 +69,8 @@ final class TaPageContentTest extends TestCase
         $sub = TaPageContent::nodeAt($this->document(), '/epics/0/technicalStories/0/subtasks/0');
         $content = TaPageContent::forNode($sub['kind'], $sub['node']);
 
-        self::assertSame(['ID', 'Status', 'Name', 'Context', 'Jira parent', 'Jira issue'], array_keys($content['cells']));
-        self::assertSame(['ID', 'Context', 'Jira parent', 'Jira issue'], $content['optional']);
+        self::assertSame(['ID', 'Status', 'Name', 'TA Component', 'Context', 'Jira parent', 'Jira issue'], array_keys($content['cells']));
+        self::assertSame(['ID', 'TA Component', 'Context', 'Jira parent', 'Jira issue'], $content['optional']);
         self::assertStringContainsString('Because we need it.', $content['cells']['Context']);
         self::assertStringNotContainsString('More detail.', $content['cells']['Context'], 'the context is the first line of the Why');
         self::assertStringContainsString('data-macro-name="jira"', $content['cells']['Jira issue']);
@@ -80,6 +80,18 @@ final class TaPageContentTest extends TestCase
         self::assertStringContainsString('title=Why', $content['panels'][1]);
         self::assertStringContainsString('title=Where', $content['panels'][2]);
         self::assertStringContainsString('title=How', $content['panels'][3]);
+    }
+
+    public function testSubtaskComponentFillsTheTaComponentCell(): void
+    {
+        $sub = TaPageContent::nodeAt($this->document(), '/epics/0/technicalStories/0/subtasks/0');
+
+        $without = TaPageContent::forNode($sub['kind'], $sub['node']);
+        self::assertStringContainsString('-', $without['cells']['TA Component']);
+
+        $sub['node']['component'] = 'WeCare API';
+        $with = TaPageContent::forNode($sub['kind'], $sub['node']);
+        self::assertStringContainsString('WeCare API', $with['cells']['TA Component']);
     }
 
     public function testProseKeepsParagraphsAndEscapesText(): void

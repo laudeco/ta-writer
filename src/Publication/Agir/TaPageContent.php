@@ -87,6 +87,7 @@ final class TaPageContent
             $cells['ID'] = self::cell((string) ($keys['reference'] ?? $node['reference'] ?? ''));
             $cells['Status'] = EditorFormat::pageStatus();
             $cells['Name'] = self::cell((string) ($node['title'] ?? ''));
+            $cells['TA Component'] = self::cell((string) ($node['component'] ?? ''));
             $why = self::firstLine((string) ($node['why'] ?? ''));
             $cells['Context'] = self::cell($why !== '' ? $why : self::firstLine((string) ($node['context'] ?? '')));
             $story = $keys['story'] ?? '';
@@ -99,7 +100,7 @@ final class TaPageContent
             if (isset($node['sqlImpact'])) {
                 $skipped[] = 'sqlImpact (SQL rows and records are not mapped yet)';
             }
-            $optional = ['ID', 'Context', 'Jira parent', 'Jira issue'];
+            $optional = ['ID', 'TA Component', 'Context', 'Jira parent', 'Jira issue'];
         } elseif ($kind === self::KIND_TECHNICAL_STORY) {
             // the TS template has no Name row: its title is the page title
             $cells['Status'] = EditorFormat::pageStatus();
