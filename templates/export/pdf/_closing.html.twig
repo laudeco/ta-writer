@@ -48,4 +48,5 @@
         {% endfor %}
         </tbody>
     </table>
+    {% if doc.dependenciesGantt is not empty %}<div class="diagram-block">{{ mermaid_img(doc.dependenciesGantt) }}</div>{% endif %}
 {% endif %}

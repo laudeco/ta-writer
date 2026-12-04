@@ -144,6 +144,12 @@ final class MarkdownRenderer
         foreach ($model['dependencies'] as $dep) {
             $out[] = sprintf('- %s is blocked by %s', $this->link($dep['toTitle'], $dep['toLink']), $this->link($dep['fromTitle'], $dep['fromLink']));
         }
+        if (($model['dependenciesGantt'] ?? '') !== '') {
+            $out[] = '';
+            $out[] = '```mermaid';
+            $out[] = rtrim($model['dependenciesGantt']);
+            $out[] = '```';
+        }
         $out[] = '';
 
         return implode("\n", $out);

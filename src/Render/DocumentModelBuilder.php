@@ -87,6 +87,8 @@ final class DocumentModelBuilder
             }
         }
 
+        $dependencies = $this->dependencies($doc['dependencies'] ?? [], $index);
+
         return [
             'project' => $doc['project'] ?? [],
             'author' => $doc['author'] ?? [],
@@ -95,7 +97,8 @@ final class DocumentModelBuilder
             'format' => (string) ($doc['format'] ?? 'markdown'),
             'dependenciesPageLink' => $doc['dependenciesPageLink'] ?? null,
             'epics' => $epics,
-            'dependencies' => $this->dependencies($doc['dependencies'] ?? [], $index),
+            'dependencies' => $dependencies,
+            'dependenciesGantt' => (new DependencyGanttBuilder())->build($dependencies),
             'acCoverage' => $this->acCoverage($epics),
             'sqlImpact' => $this->sqlImpact($epics),
         ];
