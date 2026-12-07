@@ -1,0 +1,68 @@
+{% extends 'ui/base.html.twig' %}
+{% block title %}Components — TA Writer{% endblock %}
+{% block body %}
+<div class="page-head">
+    <div>
+        <p class="eyebrow">Components</p>
+        <h1>Components</h1>
+        <p class="sub">A subtask names one of these components. On AGIR it is written in the "TA Component" cell, with a link to its Confluence page and its label on the page; in Jira it fills the components of the issue; in Markdown it gets its <code>#label</code>; everywhere else only its name is shown.</p>
+    </div>
+</div>
+
+{% if components is empty %}
+    <div class="flash" role="status">No component yet: add the first one below (or with <code>make console c="app:component:add Name"</code>).</div>
+{% endif %}
+
+<div class="editor-layout editor-layout--two">
+    <nav class="doc-nav" aria-label="Components">
+        <div class="doc-nav-head"><span>Components</span><span class="count">{{ components|length }}</span></div>
+        <input type="search" class="doc-nav-filter" placeholder="Filter" aria-label="Filter the components" data-component-filter>
+        <div class="doc-nav-list">
+            <ol>
+                <li><a href="#add-component">+ Add a component</a></li>
+                {% for component in components %}
+                    <li data-component-link><a href="#component-{{ loop.index }}">{{ component.name }}</a></li>
+                {% endfor %}
+            </ol>
+        </div>
+    </nav>
+
+    <div class="editor-main">
+        <section class="card" id="add-component">
+            <div class="card-head"><strong>Add a component</strong></div>
+            <form method="post" action="/components" class="author-form">
+                <label class="field"><span>Name <span class="req">*</span></span><input name="name" required></label>
+                <label class="field"><span>Confluence page</span><input type="url" name="confluencePage" placeholder="https://…/spaces/KEY/pages/123456/Title"></label>
+                <label class="field"><span>Jira component</span><input name="jiraComponent"></label>
+                <label class="field"><span>Label (no space)</span><input name="label" pattern="\S*" title="No space"></label>
+                <div class="savebar"><button type="submit" class="primary">Add component</button></div>
+            </form>
+        </section>
+
+        <section class="card">
+            <div class="card-head"><strong>Components</strong><span class="count">{{ components|length }}</span></div>
+            {% for component in components %}
+                <div class="component-block" id="component-{{ loop.index }}">
+                    <form method="post" action="/components/save" class="author-form author-row">
+                        <input type="hidden" name="original" value="{{ component.name }}">
+                        <label class="field"><span>Name</span><input name="name" value="{{ component.name }}" required></label>
+                        <label class="field"><span>Confluence page</span><input type="url" name="confluencePage" value="{{ component.confluencePage }}"></label>
+                        <label class="field"><span>Jira component</span><input name="jiraComponent" value="{{ component.jiraComponent }}"></label>
+                        <label class="field"><span>Label (no space)</span><input name="label" value="{{ component.label }}" pattern="\S*" title="No space"></label>
+                        <div class="savebar">
+                            <button type="submit" class="small primary">Save</button>
+                        </div>
+                    </form>
+                    <form method="post" action="/components/delete" class="author-delete" onsubmit="return confirm('Remove this component? The subtasks that named it keep the name.');">
+                        <input type="hidden" name="name" value="{{ component.name }}">
+                        <button type="submit" class="small danger">Remove {{ component.name }}</button>
+                    </form>
+                </div>
+            {% else %}
+                <p class="help">No component.</p>
+            {% endfor %}
+        </section>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/assets/components.js" defer></script>{% endblock %}

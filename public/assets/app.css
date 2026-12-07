@@ -388,6 +388,11 @@ pre.json {
 /* ---------- editor layout: outline on the left ---------- */
 .editor-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr) minmax(340px, 40%); gap: 24px; align-items: start; }
 .editor-main { min-width: 0; }
+/* a page with the outline and no preview (Components): two columns */
+.editor-layout--two { grid-template-columns: 260px minmax(0, 1fr); }
+.component-block, #add-component { scroll-margin-top: 84px; border-radius: var(--radius); }
+.component-block { margin: 16px 0; }
+.component-block:target, #add-component:target { box-shadow: 0 0 0 2px var(--primary); }
 .doc-nav { position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); padding: 12px 10px; }
 .doc-nav-head { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 0 6px 8px; }
 .doc-nav-filter { width: 100%; margin-bottom: 8px; padding: 6px 9px; font-size: 13px; }

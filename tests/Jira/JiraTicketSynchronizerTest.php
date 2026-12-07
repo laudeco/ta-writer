@@ -57,6 +57,26 @@ final class JiraTicketSynchronizerTest extends TestCase
         self::assertSame([['name' => '2026-R12']], $posted['fields']['fixVersions']);
     }
 
+    public function testASubtaskIsCreatedWithTheJiraComponentOfItsComponent(): void
+    {
+        $posted = [];
+        $http = new MockHttpClient(function (string $method, string $url, array $options) use (&$posted): MockResponse {
+            if ($method === 'GET') {
+                return new MockResponse('{"issues":[]}');
+            }
+            $posted = json_decode((string) $options['body'], true);
+
+            return new MockResponse('{"key":"CFPOBT-12"}', ['http_code' => 201]);
+        });
+        $sync = new JiraTicketSynchronizer(new JiraClient('https://jira.example', 'token', $http));
+
+        $sync->subtask(['displayTitle' => 'S', 'ticket' => null, 'component' => ['name' => 'Billing', 'jiraComponent' => 'billing-core']], 'CFPOBT-1', new JiraSyncOptions('CFPOPR', 'CFPOBT'), false);
+        self::assertSame([['name' => 'billing-core']], $posted['fields']['components']);
+
+        $sync->subtask(['displayTitle' => 'S2', 'ticket' => null, 'component' => ['name' => 'Billing', 'jiraComponent' => null]], 'CFPOBT-1', new JiraSyncOptions('CFPOPR', 'CFPOBT'), false);
+        self::assertArrayNotHasKey('components', $posted['fields'], 'nothing is sent when the component has no Jira component');
+    }
+
     public function testDryRunCreatesNothing(): void
     {
         $sync = new JiraTicketSynchronizer($this->jira([$this->json(['issues' => []])]));

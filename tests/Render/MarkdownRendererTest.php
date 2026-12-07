@@ -54,6 +54,53 @@ final class MarkdownRendererTest extends TestCase
         self::assertStringContainsString('## Dependencies', $markdown);
     }
 
+    public function testTheComponentOfASubtaskGetsItsLabelAsAHashtag(): void
+    {
+        $file = sys_get_temp_dir().'/ta-md-components-'.bin2hex(random_bytes(4)).'.json';
+        $components = new \App\Component\ComponentRepository($file, new \App\Storage\AtomicFileWriter());
+        $components->add(new \App\Component\Component('Billing', '', '', 'billing'));
+        $components->add(new \App\Component\Component('Plain'));
+        $doc = $this->fixture();
+        $doc['epics'][0]['technicalStories'][0]['subtasks'] = [
+            ['title' => 'A', 'reference' => 'Subtask#1', 'component' => 'Billing'],
+            ['title' => 'B', 'reference' => 'Subtask#2', 'component' => 'Plain'],
+            ['title' => 'C', 'reference' => 'Subtask#3', 'component' => 'Gone'],
+        ];
+
+        $markdown = (new MarkdownRenderer(new ContentConverter()))->render((new DocumentModelBuilder(new ReferenceResolver(), $components))->build($doc));
+        @unlink($file);
+
+        self::assertStringContainsString("- Component: Billing #billing\n", $markdown);
+        self::assertStringContainsString("- Component: Plain\n", $markdown);
+        self::assertStringContainsString("- Component: Gone\n", $markdown);
+    }
+
+    public function testTheDocumentEndsWithTheComponentsAndTheirSubtasks(): void
+    {
+        $file = sys_get_temp_dir().'/ta-md-components-index-'.bin2hex(random_bytes(4)).'.json';
+        $components = new \App\Component\ComponentRepository($file, new \App\Storage\AtomicFileWriter());
+        $components->add(new \App\Component\Component('Billing', '', '', 'billing'));
+        $doc = $this->fixture();
+        $doc['epics'][0]['technicalStories'][0]['subtasks'] = [
+            ['title' => 'A', 'reference' => 'Subtask#1', 'component' => 'billing', 'pageLink' => 'https://wiki.example/a'],
+            ['title' => 'B', 'reference' => 'Subtask#2', 'component' => 'Billing'],
+            ['title' => 'C', 'reference' => 'Subtask#3'],
+        ];
+
+        $markdown = (new MarkdownRenderer(new ContentConverter()))->render((new DocumentModelBuilder(new ReferenceResolver(), $components))->build($doc));
+        @unlink($file);
+
+        $section = substr($markdown, (int) strrpos($markdown, '## Components'));
+        self::assertStringContainsString("| Component | Subtasks |\n|---|---|\n| Billing #billing | [DEMO1 E1 TS1 Subtask#1 - A](https://wiki.example/a)<br>DEMO1 E1 TS1 Subtask#2 - B |", $section);
+        self::assertStringNotContainsString('Subtask#3', $section, 'a subtask without component is not listed');
+        self::assertGreaterThan((int) strpos($markdown, '## Dependencies'), (int) strpos($markdown, '## Components'), 'it is the last section');
+    }
+
+    public function testNoComponentIsSaidSo(): void
+    {
+        self::assertStringContainsString("## Components\n\n_No component._", $this->render($this->fixture()));
+    }
+
     public function testDependencyWithoutPageLinkIsPlainText(): void
     {
         $doc = $this->fixture();

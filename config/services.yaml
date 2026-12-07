@@ -4,6 +4,7 @@ parameters:
     app.export_dir: '%kernel.project_dir%/%env(TA_EXPORT_DIR)%'
     app.history_max: '%env(int:TA_HISTORY_MAX)%'
     app.authors_file: '%kernel.project_dir%/%env(TA_AUTHORS_FILE)%'
+    app.components_file: '%kernel.project_dir%/%env(TA_COMPONENTS_FILE)%'
     app.autosave_seconds: '%env(int:TA_AUTOSAVE_SECONDS)%'
     app.schema_path: '%kernel.project_dir%/config/schema/document.openapi.yaml'
     app.mermaid_cache: '%kernel.project_dir%/var/mermaid'
@@ -42,6 +43,7 @@ services:
             - '../src/Validation/Violation.php'
             - '../src/Publication/OptionDefinition.php'
             - '../src/Author/Author.php'
+            - '../src/Component/Component.php'
             - '../src/Publication/PublishRequest.php'
             - '../src/Publication/PublishResult.php'
             - '../src/Publication/ExportPath.php'
@@ -70,6 +72,10 @@ services:
     App\Author\AuthorRepository:
         arguments:
             $path: '%app.authors_file%'
+
+    App\Component\ComponentRepository:
+        arguments:
+            $path: '%app.components_file%'
 
     # public: the integration tests fetch these from the kernel container
     App\Storage\JsonFileTaRepository:

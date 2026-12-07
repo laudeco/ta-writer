@@ -86,6 +86,9 @@ final class MarkdownRenderer
                     $out[] = '';
                     $out[] = sprintf('#### %s', $sub['displayTitle']);
                     $out[] = '';
+                    if ($sub['component'] !== null) {
+                        $out[] = sprintf('- Component: %s%s', $sub['component']['name'], $sub['component']['label'] !== null ? ' #'.$sub['component']['label'] : '');
+                    }
                     if ($sub['featureToggle'] !== null) {
                         $out[] = sprintf('- Feature toggle: `%s`', $sub['featureToggle']);
                     }
@@ -162,6 +165,21 @@ final class MarkdownRenderer
             $out[] = '| --- | --- |';
             foreach ($model['dependenciesLegend'] as $item) {
                 $out[] = sprintf('| %d | %s |', $item['number'], $this->escapeCell($this->link($item['title'], $item['link'])));
+            }
+        }
+        $out[] = '';
+
+        // the last section: the components that subtasks name, with these subtasks
+        $out[] = '## Components';
+        $out[] = '';
+        if (($model['componentsIndex'] ?? []) === []) {
+            $out[] = '_No component._';
+        } else {
+            $out[] = '| Component | Subtasks |';
+            $out[] = '|---|---|';
+            foreach ($model['componentsIndex'] as $component) {
+                $subtasks = array_map(fn (array $sub): string => $this->escapeCell($this->link($sub['displayTitle'], $sub['pageLink'])), $component['subtasks']);
+                $out[] = sprintf('| %s%s | %s |', $this->escapeCell($component['name']), $component['label'] !== null ? ' #'.$component['label'] : '', implode('<br>', $subtasks));
             }
         }
         $out[] = '';

@@ -234,7 +234,13 @@ final class JiraPublisher implements PublisherInterface
             $messages[] = sprintf('Jira %s: the description is %d characters, Jira keeps %d: the full text is attached as %s', $key, mb_strlen($full), mb_strlen($description), self::FULL_DESCRIPTION_FILE);
         }
 
-        $jira->updateIssue($key, ['summary' => mb_substr((string) $node['displayTitle'], 0, 255), 'description' => $description]);
+        $fields = ['summary' => mb_substr((string) $node['displayTitle'], 0, 255), 'description' => $description];
+        $component = $kind === 'sub' ? JiraTicketSynchronizer::jiraComponent($node) : null;
+        if ($component !== null) {
+            // nothing is sent when the component has no Jira component: the field of an existing issue is left as it is
+            $fields['components'] = [['name' => $component]];
+        }
+        $jira->updateIssue($key, $fields);
         $this->attach($jira, $key, $files, $messages);
 
         return $key;

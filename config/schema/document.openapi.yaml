@@ -315,6 +315,7 @@ components:
           description: Feature toggle guarding this subtask.
         component:
           type: string
+          x-widget: component
           description: Component this subtask changes. Written in the "TA Component" cell of its AGIR page.
         sqlImpact:
           type: object

@@ -66,31 +66,37 @@ final class TaPageContent
      * a template keeps its own value otherwise (another analyst, another ticket).
      *
      * @param array<string, mixed>  $node
-     * @param array<string, string> $keys issue (its own Jira key), epic, story (Jira keys of the parents), label (E US / AC),
+     * @param array<string, mixed>  $keys component (the resolved component of a subtask: name, confluencePage, label), issue (its own Jira key), epic, story (Jira keys of the parents), label (E US / AC),
      *                                    toggle (feature toggle line), reference (the full reference of the node, from the epic)
      *
      * @return array{
      *     cells: array<string, string>,
      *     optional: list<string>,
      *     panels: list<string>,
-     *     skipped: list<string>
+     *     skipped: list<string>,
+     *     labels: list<string>
      * }
      */
     public static function forNode(string $kind, array $node, array $keys = []): array
     {
         $cells = [];
+        $labels = [];
         $panels = [];
         $skipped = [];
-        $issue = $keys['issue'] ?? (string) ($node['ticket'] ?? '');
+        $issue = (string) ($keys['issue'] ?? $node['ticket'] ?? '');
 
         if ($kind === self::KIND_SUBTASK) {
             $cells['ID'] = self::cell((string) ($keys['reference'] ?? $node['reference'] ?? ''));
             $cells['Status'] = EditorFormat::pageStatus();
             $cells['Name'] = self::cell((string) ($node['title'] ?? ''));
-            $cells['TA Component'] = self::cell((string) ($node['component'] ?? ''));
+            $component = is_array($keys['component'] ?? null) ? $keys['component'] : null;
+            $cells['TA Component'] = self::componentCell($component ?? ['name' => (string) ($node['component'] ?? '')]);
+            if (is_string($component['label'] ?? null) && $component['label'] !== '') {
+                $labels[] = $component['label'];
+            }
             $why = self::firstLine((string) ($node['why'] ?? ''));
             $cells['Context'] = self::cell($why !== '' ? $why : self::firstLine((string) ($node['context'] ?? '')));
-            $story = $keys['story'] ?? '';
+            $story = (string) ($keys['story'] ?? '');
             $cells['Jira parent'] = $story !== '' ? EditorFormat::jira($story) : self::dash();
             $cells['Jira issue'] = $issue !== '' ? EditorFormat::jira($issue) : self::dash();
             self::panel($panels, 'Check', 'darkgreen', $node['what'] ?? '');
@@ -106,11 +112,11 @@ final class TaPageContent
             $cells['Status'] = EditorFormat::pageStatus();
             $cells['Context'] = self::cell(self::firstLine((string) ($node['context'] ?? '')));
             $covered = $node['acceptanceCriteriaCovered'] ?? [];
-            $label = $keys['label'] ?? (is_array($covered) && $covered !== [] ? implode(', ', array_map('strval', $covered)) : '');
+            $label = (string) ($keys['label'] ?? (is_array($covered) && $covered !== [] ? implode(', ', array_map('strval', $covered)) : ''));
             $cells['E US / AC'] = self::cell($label);
-            $cells['Epic Jira'] = ($keys['epic'] ?? '') !== '' ? EditorFormat::jira($keys['epic']) : self::dash();
+            $cells['Epic Jira'] = ($keys['epic'] ?? '') !== '' ? EditorFormat::jira((string) $keys['epic']) : self::dash();
             $cells['Story Jira'] = $issue !== '' ? EditorFormat::jira($issue) : self::dash();
-            $cells['Feature Toggle'] = self::cell($keys['toggle'] ?? '');
+            $cells['Feature Toggle'] = self::cell((string) ($keys['toggle'] ?? ''));
             // the analyst is a user link: not written by the token path yet, so the template's own analyst is cleared
             $cells['Technical Analyst'] = self::dash();
             self::panel($panels, 'What', 'darkgreen', $node['what'] ?? '');
@@ -139,7 +145,7 @@ final class TaPageContent
             $panels[] = EditorFormat::panel('Resources', 'darkblue', implode('', $items));
         }
 
-        return ['cells' => $cells, 'optional' => $optional, 'panels' => $panels, 'skipped' => $skipped];
+        return ['cells' => $cells, 'optional' => $optional, 'panels' => $panels, 'skipped' => $skipped, 'labels' => $labels];
     }
 
     /**
@@ -154,6 +160,29 @@ final class TaPageContent
         $reference = (string) preg_replace('/Subtask\s*#/', 'Subtask #', $reference);
 
         return $reference !== '' ? sprintf('%s - %s', $reference, $title) : $title;
+    }
+
+    /**
+     * The "TA Component" cell: the name, linked to the Confluence page of the component when there is one (a page link
+     * when the address is the one of a page of the space, an external link otherwise), or the dash of no component.
+     *
+     * @param array{name?: mixed, confluencePage?: mixed} $component
+     */
+    private static function componentCell(array $component): string
+    {
+        $name = trim((string) ($component['name'] ?? ''));
+        if ($name === '') {
+            return self::dash();
+        }
+        $page = trim((string) ($component['confluencePage'] ?? ''));
+        if ($page === '') {
+            return self::cell($name);
+        }
+        if (preg_match('#/spaces/([^/]+)/pages/(\d+)#', $page, $match) === 1) {
+            return EditorFormat::pageLink(rawurldecode($match[1]), $match[2], $name);
+        }
+
+        return EditorFormat::externalLink($page, $name);
     }
 
     /** A plain cell, or the dash of an empty one. */

@@ -85,6 +85,10 @@ final class JiraTicketSynchronizer
         }
         $fields = $this->fields($options->storyProject, $options->subtaskType, $summary, $options);
         $fields['parent'] = ['key' => $tsKey];
+        $component = self::jiraComponent($sub);
+        if ($component !== null) {
+            $fields['components'] = [['name' => $component]];
+        }
 
         return ['key' => $this->jira->createIssue($fields), 'created' => true];
     }
@@ -115,6 +119,18 @@ final class JiraTicketSynchronizer
         }
 
         return $messages;
+    }
+
+    /**
+     * The name of the Jira component of the component a subtask names, when the list of components gives one.
+     *
+     * @param array<string, mixed> $node model node
+     */
+    public static function jiraComponent(array $node): ?string
+    {
+        $name = $node['component']['jiraComponent'] ?? null;
+
+        return is_string($name) && trim($name) !== '' ? trim($name) : null;
     }
 
     /**

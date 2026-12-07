@@ -99,13 +99,19 @@ final class PreviewController extends AbstractController
     }
 
     /**
-     * The dependencies section (its table, its chart and its legend), the last of the document.
+     * The dependencies section (its table, its chart and its legend): from its heading up to the next section, the
+     * components one that closes the document.
      */
     private function dependenciesOnly(string $markdown): string
     {
         $position = strrpos($markdown, "\n## Dependencies\n");
+        if ($position === false) {
+            return $markdown;
+        }
+        $section = substr($markdown, $position + 1);
+        $next = strpos($section, "\n## ", 1);
 
-        return $position === false ? $markdown : substr($markdown, $position + 1);
+        return $next === false ? $section : substr($section, 0, $next + 1);
     }
 
     /**

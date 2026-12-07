@@ -242,7 +242,7 @@ final class AgirPublisher implements PublisherInterface
                         $subRef = $this->references->subtask($raw, $e, $t, $s);
                         $this->writeNode(
                             $space, $tsPageId, TaPageContent::defaultTitle($subRaw, $subRef),
-                            TaPageContent::forNode(TaPageContent::KIND_SUBTASK, $subRaw, ['issue' => $subKey, 'story' => $tsKey, 'reference' => $subRef]),
+                            TaPageContent::forNode(TaPageContent::KIND_SUBTASK, $subRaw, ['issue' => $subKey, 'story' => $tsKey, 'reference' => $subRef, 'component' => $sub['component']]),
                             $templates[TaPageContent::KIND_SUBTASK], $subRaw, $subPath, $subFiles, $updates, $messages, $parentTitles, $bodies,
                         );
                         $flush();
@@ -282,7 +282,7 @@ final class AgirPublisher implements PublisherInterface
      *
      * @param array<string, mixed>                                                                                                    $raw     the node in the analysis
      * @param list<DiagramExport>                                                                                                     $files   the diagrams of the node, exported
-     * @param array{cells: array<string, string>, optional: list<string>, panels: list<string>, skipped: list<string>} $content
+     * @param array{cells: array<string, string>, optional: list<string>, panels: list<string>, skipped: list<string>, labels: list<string>} $content
      * @param array<string, array<string, mixed>>                                                                                     $updates
      * @param list<string>                                                                                                            $messages
      * @param array<string, string>                                                                                                   $parentTitles
@@ -310,7 +310,9 @@ final class AgirPublisher implements PublisherInterface
         // there. A page of the same title elsewhere is not taken: the root page decides. The link in the analysis is ignored.
         $id = $this->client->findChild($space, $parentId, $title);
         if ($id !== null) {
-            $this->client->update($id, $body);
+            if (!$this->client->update($id, $body, null, $content['labels'])) {
+                $messages[] = sprintf('%s: the label of the component (%s) was not added: the edit form of the page has no label field. Add it by hand.', $title, implode(' ', $content['labels']));
+            }
             $status = 'updated';
         } else {
             // AGIR refuses two pages of one title in a space: a page of this title elsewhere is reported, not recreated
@@ -321,7 +323,7 @@ final class AgirPublisher implements PublisherInterface
                 return null;
             }
             $parentTitle = $parentTitles[$parentId] ??= $this->client->pageTitle($parentId);
-            $id = $this->client->createChild($space, $parentId, $parentTitle, $title, $body, $template['labels']);
+            $id = $this->client->createChild($space, $parentId, $parentTitle, $title, $body, array_values(array_unique(array_merge($template['labels'], $content['labels']))));
             $status = 'created';
         }
         $messages[] = sprintf('%s: page %s', $title, $status);

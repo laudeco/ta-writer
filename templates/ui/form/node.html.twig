@@ -98,6 +98,23 @@
         <input type="hidden" name="{{ name }}[username]" value="{{ current.username ?? '' }}">
         {% if listed is empty %}<small class="help"><a href="/authors">Add an author</a> to choose one.</small>{% endif %}
     </label>
+{% elseif node.widget == 'component' %}
+    {# The component of a subtask, chosen in the list of components (Components page). The stored name is kept selected
+       when it is no longer in the list. #}
+    {% set listed = component_options() %}
+    <label class="field">
+        <span>{{ node.label }}{% if node.required %} <span class="req">*</span>{% endif %}</span>
+        <select name="{{ name }}"{% if node.readOnly %} disabled{% endif %} data-field="{{ node.name }}">
+            <option value="">&mdash;</option>
+            {% for option in listed %}
+                <option value="{{ option }}"{% if value == option %} selected{% endif %}>{{ option }}</option>
+            {% endfor %}
+            {% if value is not empty and value not in listed %}
+                <option value="{{ value }}" selected>{{ value }} (not in the list)</option>
+            {% endif %}
+        </select>
+        {% if listed is empty %}<small class="help"><a href="/components">Add a component</a> to choose one.</small>{% elseif node.description %}<small class="help">{{ node.description }}</small>{% endif %}
+    </label>
 {% elseif node.widget == 'reference' %}
     {# A reference of the document: a dropdown filled with the references by references.js. The stored value is kept selected
        even before the script runs, and even when it no longer exists in the document (the validation reports it). #}

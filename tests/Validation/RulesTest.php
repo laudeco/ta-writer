@@ -7,6 +7,10 @@ namespace App\Tests\Validation;
 use App\Validation\BusinessValidationException;
 use App\Validation\BusinessValidator;
 use App\Validation\Rule\AcceptanceCriteriaCoverageRule;
+use App\Component\Component;
+use App\Component\ComponentRepository;
+use App\Storage\AtomicFileWriter;
+use App\Validation\Rule\ComponentKnownRule;
 use App\Validation\Rule\DependencyCycleRule;
 use App\Validation\Rule\UniqueReferenceRule;
 use PHPUnit\Framework\TestCase;
@@ -137,5 +141,24 @@ final class RulesTest extends TestCase
 
         $this->expectException(BusinessValidationException::class);
         $validator->assertValid($doc);
+    }
+
+    public function testAnUnknownComponentIsAWarningNotAnError(): void
+    {
+        $file = sys_get_temp_dir().'/ta-rule-components-'.bin2hex(random_bytes(4)).'.json';
+        $components = new ComponentRepository($file, new AtomicFileWriter());
+        $components->add(new Component('Billing'));
+        $document = ['epics' => [$this->epic([['title' => 'T', 'reference' => 'TS1', 'subtasks' => [
+            ['title' => 'A', 'component' => 'billing'],
+            ['title' => 'B', 'component' => 'Gone'],
+            ['title' => 'C'],
+        ]]])]];
+
+        $violations = (new ComponentKnownRule($components))->check($document);
+        @unlink($file);
+
+        self::assertCount(1, $violations);
+        self::assertSame('/epics/0/technicalStories/0/subtasks/1/component', $violations[0]->path);
+        self::assertSame('warning', $violations[0]->severity);
     }
 }

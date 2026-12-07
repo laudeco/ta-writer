@@ -78,11 +78,13 @@ final class PageBodyBuilder
             ? ['SQL rows' => '-', 'SQL records' => '-']
             : ['SQL rows' => (string) $sub['sqlImpact']['nbRows'], 'SQL records' => (string) $sub['sqlImpact']['nbColumns']];
 
+        $component = isset($sub['component']['name']) ? ['TA Component' => $this->e((string) $sub['component']['name'])] : [];
         $details = $this->table([
             'Name' => $this->e($sub['displayTitle']),
             'TBL' => sprintf('<ac:link><ri:page ri:content-title="%s" /></ac:link>', $this->e($tsTitle)),
             'Jira parent' => $this->jiraMacro($tsTicket),
             'Jira issue' => $this->jiraMacro($sub['ticket']),
+        ] + $component + [
             'Context' => $this->e(trim((string) ($sub['context'] ?? '')) !== '' ? (string) ($sub['context'] ?? '') : $this->firstSentence($sub['why'])),
             'Feature Toggle' => $this->e((string) ($sub['featureToggle'] ?? '-')),
         ] + $sql);

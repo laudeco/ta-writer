@@ -60,3 +60,25 @@
         </table>
     {% endif %}
 {% endif %}
+
+<pagebreak />
+<h2 class="epic-title">Components</h2>
+{% if doc.componentsIndex is empty %}
+    <p class="muted">No component.</p>
+{% else %}
+    <table class="grid">
+        <thead><tr><th style="width:30%">Component</th><th>Subtasks</th></tr></thead>
+        <tbody>
+        {% for component in doc.componentsIndex %}
+            <tr>
+                <td>{{ component.name }}</td>
+                <td>
+                    {% for sub in component.subtasks %}
+                        <div><a href="#subtask{{ sub.path|replace({'/': '-'}) }}">{{ sub.displayTitle }}</a></div>
+                    {% endfor %}
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+{% endif %}

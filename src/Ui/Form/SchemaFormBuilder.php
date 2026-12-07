@@ -74,6 +74,7 @@ final class SchemaFormBuilder
             ($schema['x-widget'] ?? '') === 'richtext' => 'richtext',
             ($schema['x-widget'] ?? '') === 'textarea' => 'textarea',
             ($schema['x-widget'] ?? '') === 'reference' => 'reference',
+            ($schema['x-widget'] ?? '') === 'component' => 'component',
             default => 'text',
         };
 

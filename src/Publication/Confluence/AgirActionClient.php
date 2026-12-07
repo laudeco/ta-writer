@@ -104,12 +104,27 @@ final class AgirActionClient
     }
 
     /**
-     * Replaces the storage of a page with a new version.
+     * Replaces the storage of a page with a new version. The $labels are added to the labels the page already has (the
+     * labelsString field of the edit form), never replacing them.
+     *
+     * @param list<string> $labels
+     *
+     * @return bool false when labels were asked and the edit form has no labelsString field: the page is written, but
+     *              its labels are left alone (writing the field blindly could replace the labels of the page)
      */
-    public function update(string $pageId, string $storage, ?string $comment = null): void
+    public function update(string $pageId, string $storage, ?string $comment = null, array $labels = []): bool
     {
         $editor = $this->editorPage($pageId);
         $fields = array_merge($editor['fields'], ['wysiwygContent' => $storage]);
+        $labelsApplied = true;
+        if ($labels !== []) {
+            if (array_key_exists('labelsString', $fields)) {
+                $present = array_filter(preg_split('/\s+/', trim($fields['labelsString'])) ?: [], static fn (string $label): bool => $label !== '');
+                $fields['labelsString'] = implode(' ', array_values(array_unique(array_merge($present, $labels))));
+            } else {
+                $labelsApplied = false;
+            }
+        }
         if ($comment !== null && array_key_exists('versionComment', $fields)) {
             $fields['versionComment'] = $comment;
         }
@@ -118,6 +133,8 @@ final class AgirActionClient
         if ($this->pageIdFrom($location) !== $pageId) {
             throw new \RuntimeException(sprintf('AGIR did not update page %s (Location: %s).', $pageId, $location));
         }
+
+        return $labelsApplied;
     }
 
     public function configured(): bool

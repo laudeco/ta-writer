@@ -94,6 +94,40 @@ final class TaPageContentTest extends TestCase
         self::assertStringContainsString('WeCare API', $with['cells']['TA Component']);
     }
 
+    public function testTheComponentIsLinkedToItsPageAndGivesItsLabel(): void
+    {
+        $sub = TaPageContent::nodeAt($this->document(), '/epics/0/technicalStories/0/subtasks/0');
+        $component = ['name' => 'Billing', 'confluencePage' => 'https://espace.agir.orange.com/spaces/CFDITS/pages/12345/Billing+page', 'jiraComponent' => null, 'label' => 'billing'];
+
+        $content = TaPageContent::forNode($sub['kind'], $sub['node'], ['component' => $component]);
+
+        self::assertStringContainsString('data-linked-resource-id="12345"', $content['cells']['TA Component']);
+        self::assertStringContainsString('>Billing</a>', $content['cells']['TA Component']);
+        self::assertSame(['billing'], $content['labels']);
+    }
+
+    public function testTheComponentWithAnotherAddressIsAnExternalLinkAndWithoutPageIsItsName(): void
+    {
+        $sub = TaPageContent::nodeAt($this->document(), '/epics/0/technicalStories/0/subtasks/0');
+
+        $external = TaPageContent::forNode($sub['kind'], $sub['node'], ['component' => ['name' => 'Billing', 'confluencePage' => 'https://wiki.example/billing', 'label' => null]]);
+        self::assertStringContainsString('href="https://wiki.example/billing"', $external['cells']['TA Component']);
+        self::assertSame([], $external['labels']);
+
+        $plain = TaPageContent::forNode($sub['kind'], $sub['node'], ['component' => ['name' => 'Billing', 'confluencePage' => null, 'label' => null]]);
+        self::assertStringNotContainsString('<a ', $plain['cells']['TA Component']);
+        self::assertStringContainsString('Billing', $plain['cells']['TA Component']);
+    }
+
+    public function testNoComponentLeavesTheDash(): void
+    {
+        $sub = TaPageContent::nodeAt($this->document(), '/epics/0/technicalStories/0/subtasks/0');
+        $content = TaPageContent::forNode($sub['kind'], $sub['node']);
+
+        self::assertStringContainsString('-', $content['cells']['TA Component']);
+        self::assertSame([], $content['labels']);
+    }
+
     public function testProseKeepsParagraphsAndEscapesText(): void
     {
         $sub = TaPageContent::nodeAt($this->document(), '/epics/0/technicalStories/0/subtasks/0');

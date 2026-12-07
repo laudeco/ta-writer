@@ -1,13 +1,15 @@
 {# one subtask: a card; nothing is split across pages. It is also an entry of the contents, under its technical story (level 2) #}
 <tocentry content="{{ sub.displayTitle }}" level="2" />
 <div class="card" style="page-break-inside: avoid">
+    <a name="subtask{{ sub.path|replace({'/': '-'}) }}"></a>
     <div class="card-head">
         <div class="ref">{{ sub.reference }}</div>
         <div class="title">{{ sub.title }}</div>
     </div>
     <div class="card-body">
-        {% if sub.featureToggle is not null or sub.sqlImpact is not null or sub.criterion is not null %}
+        {% if sub.component is not null or sub.featureToggle is not null or sub.sqlImpact is not null or sub.criterion is not null %}
         <div class="card-meta">
+            {% if sub.component is not null %}<span class="chip">component {{ sub.component.name }}</span>{% endif %}
             {% if sub.featureToggle is not null %}<span class="chip">toggle {{ sub.featureToggle }}</span>{% endif %}
             {% if sub.sqlImpact is not null %}<span class="chip warn">{{ sub.sqlImpact.nbColumns }} col · {{ sub.sqlImpact.nbRows }} rows</span>{% endif %}
             {% if sub.criterion is not null %}<span class="chip ok">{{ sub.criterion }}</span>{% endif %}

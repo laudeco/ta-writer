@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Publication\Agir;
 
+use App\Component\ComponentRepository;
 use App\Publication\Confluence\AgirActionClient;
 use App\Reference\ReferenceResolver;
 use App\Publication\PublishResult;
@@ -19,6 +20,7 @@ final class AgirChildPage
         private readonly AgirActionClient $client,
         private readonly string $baseUrl,
         private readonly ReferenceResolver $references,
+        private readonly ?ComponentRepository $components = null,
     ) {
     }
 
@@ -47,10 +49,11 @@ final class AgirChildPage
         }
 
         $full = $this->fullReference($document, $target['kind'], $target['indexes']);
-        $content = TaPageContent::forNode($target['kind'], $target['node'], ['reference' => $full]);
+        $content = TaPageContent::forNode($target['kind'], $target['node'], ['reference' => $full, 'component' => $this->components?->resolve($target['node']['component'] ?? null)]);
         $title = trim($title) !== '' ? trim($title) : TaPageContent::defaultTitle($target['node'], $full);
 
         $referencePage = $this->client->templateOf($template, $space);
+        $labels = array_values(array_unique(array_merge($referencePage['labels'], $content['labels'])));
         $body = (new StorageTemplate())->apply($referencePage['storage'], $content['cells'], $content['optional']).implode('', $content['panels']);
         $parentTitle = $this->client->pageTitle($parent);
 
@@ -59,7 +62,7 @@ final class AgirChildPage
             sprintf('title: %s', $title),
             sprintf('cells: %s', implode(', ', array_keys($content['cells']))),
             sprintf('panels: %d', count($content['panels'])),
-            sprintf('labels: %s', $referencePage['labels'] === [] ? '(none)' : implode(' ', $referencePage['labels'])),
+            sprintf('labels: %s', $labels === [] ? '(none)' : implode(' ', $labels)),
         ];
         if (!empty($target['node']['diagrams'])) {
             $lines[] = 'diagrams: not attached by create-page (the publication page attaches them)';
@@ -72,7 +75,7 @@ final class AgirChildPage
             return new PublishResult('dry-run', array_merge($lines, ['nothing written']));
         }
 
-        $id = $this->client->createChild($space, $parent, $parentTitle, $title, $body, $referencePage['labels']);
+        $id = $this->client->createChild($space, $parent, $parentTitle, $title, $body, $labels);
         $url = sprintf('%s/spaces/%s/pages/%s', rtrim($this->baseUrl, '/'), $space, $id);
 
         return new PublishResult('done', array_merge($lines, [sprintf('created page %s', $id)]), [$url]);

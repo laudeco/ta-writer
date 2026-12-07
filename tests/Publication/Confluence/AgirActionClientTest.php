@@ -123,6 +123,31 @@ final class AgirActionClientTest extends TestCase
         self::assertSame('My page', $sent[1]['body']['title']);
     }
 
+    public function testUpdateAddsTheLabelsToTheOnesOfThePage(): void
+    {
+        $sent = [];
+        $html = str_replace('<textarea', '<input type="hidden" name="labelsString" value="an_ts andocpbl">'."\n".'<textarea', self::EDIT_HTML);
+        $client = $this->client([
+            new MockResponse($html, ['http_code' => 200]),
+            new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location: /spaces/CFDITS/pages/42/My+page']]),
+        ], $sent);
+
+        self::assertTrue($client->update('42', '<p>new</p>', null, ['billing', 'andocpbl']));
+        self::assertSame('an_ts andocpbl billing', $sent[1]['body']['labelsString']);
+    }
+
+    public function testUpdateLeavesTheLabelsAloneWhenTheFormHasNoLabelField(): void
+    {
+        $sent = [];
+        $client = $this->client([
+            new MockResponse(self::EDIT_HTML, ['http_code' => 200]),
+            new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location: /spaces/CFDITS/pages/42/My+page']]),
+        ], $sent);
+
+        self::assertFalse($client->update('42', '<p>new</p>', null, ['billing']));
+        self::assertArrayNotHasKey('labelsString', $sent[1]['body']);
+    }
+
     public function testRejectedTokenIsReported(): void
     {
         $client = $this->client([new MockResponse('', ['http_code' => 401])]);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Render\Twig;
 
 use App\Author\AuthorRepository;
+use App\Component\ComponentRepository;
 use App\Render\ContentConverter;
 use App\Render\Mermaid\MermaidRenderer;
 use Twig\Extension\AbstractExtension;
@@ -20,6 +21,7 @@ final class RenderExtension extends AbstractExtension
         private readonly ContentConverter $converter,
         private readonly MermaidRenderer $mermaid,
         private readonly AuthorRepository $authors,
+        private readonly ComponentRepository $components,
     ) {
     }
 
@@ -37,6 +39,8 @@ final class RenderExtension extends AbstractExtension
             // not marked safe: it goes into an attribute (data-html), so Twig escapes its quotes
             // the list of authors offered by the author dropdown: name and email, in order (the first one is the default)
             new TwigFunction('author_options', fn (): array => array_map(static fn ($a): array => ['name' => $a->name, 'email' => $a->email], $this->authors->all())),
+            // the names of the components offered by the component dropdown of a subtask (Components page)
+            new TwigFunction('component_options', fn (): array => array_map(static fn ($c): string => $c->name, $this->components->all())),
             new TwigFunction('rich_html', fn (?string $content, string $format): string => $this->converter->toEditorHtml((string) $content, $format)),
         ];
     }

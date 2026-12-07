@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Render;
 
+use App\Component\ComponentRepository;
 use App\Reference\DependencyRef;
 use App\Reference\ReferenceResolver;
 
@@ -15,8 +16,10 @@ use App\Reference\ReferenceResolver;
  */
 final class DocumentModelBuilder
 {
-    public function __construct(private readonly ReferenceResolver $references)
-    {
+    public function __construct(
+        private readonly ReferenceResolver $references,
+        private readonly ?ComponentRepository $components = null,
+    ) {
     }
 
     /**
@@ -57,6 +60,7 @@ final class DocumentModelBuilder
                         'dependencyRef' => ($ts['reference'] ?? '') !== '' && ($sub['reference'] ?? '') !== '' ? DependencyRef::subtask((string) $ts['reference'], (string) $sub['reference']) : null,
                         'context' => (string) ($sub['context'] ?? ''), 'what' => (string) ($sub['what'] ?? ''), 'why' => (string) ($sub['why'] ?? ''),
                         'where' => (string) ($sub['where'] ?? ''), 'how' => (string) ($sub['how'] ?? ''),
+                        'component' => $this->component($sub['component'] ?? null),
                         'criterion' => $sub['criterion'] ?? null, 'featureToggle' => $sub['featureToggle'] ?? null,
                         'sqlImpact' => $sub['sqlImpact'] ?? null, 'diagrams' => $sub['diagrams'] ?? [], 'resources' => $sub['resources'] ?? [],
                     ];
@@ -110,9 +114,26 @@ final class DocumentModelBuilder
             'dependencies' => $dependencies,
             'dependenciesGraph' => $graph->build($dependencies),
             'dependenciesLegend' => $legend,
+            'componentsIndex' => $this->componentsIndex($epics),
             'acCoverage' => $this->acCoverage($epics),
             'sqlImpact' => $this->sqlImpact($epics),
         ];
+    }
+
+    /**
+     * The component a subtask names, with what the list of components knows of it (the name alone when it is not in the
+     * list, or when there is no list).
+     *
+     * @return array{name: string, confluencePage: ?string, jiraComponent: ?string, label: ?string}|null
+     */
+    private function component(mixed $name): ?array
+    {
+        if ($this->components !== null) {
+            return $this->components->resolve($name);
+        }
+        $name = is_string($name) ? trim($name) : '';
+
+        return $name === '' ? null : ['name' => $name, 'confluencePage' => null, 'jiraComponent' => null, 'label' => null];
     }
 
     /**
@@ -157,6 +178,34 @@ final class DocumentModelBuilder
         }
 
         return $rows;
+    }
+
+    /**
+     * The components that subtasks name, each with those subtasks: sorted by component name (the case does not count), the
+     * subtasks in the order of the document. A subtask without component is not listed.
+     *
+     * @param list<array<string, mixed>> $epics
+     *
+     * @return list<array{name: string, label: ?string, subtasks: list<array{displayTitle: string, pageLink: ?string, path: string}>}>
+     */
+    private function componentsIndex(array $epics): array
+    {
+        $byName = [];
+        foreach ($epics as $epic) {
+            foreach ($epic['technicalStories'] as $ts) {
+                foreach ($ts['subtasks'] as $sub) {
+                    if ($sub['component'] === null) {
+                        continue;
+                    }
+                    $key = mb_strtolower($sub['component']['name']);
+                    $byName[$key] ??= ['name' => $sub['component']['name'], 'label' => $sub['component']['label'], 'subtasks' => []];
+                    $byName[$key]['subtasks'][] = ['displayTitle' => $sub['displayTitle'], 'pageLink' => $sub['pageLink'], 'path' => $sub['path']];
+                }
+            }
+        }
+        ksort($byName, SORT_STRING);
+
+        return array_values($byName);
     }
 
     /**

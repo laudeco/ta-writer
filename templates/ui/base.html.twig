@@ -16,6 +16,7 @@
         <a href="/" class="{{ app.request.pathInfo == '/' or app.request.pathInfo starts with '/documents/' and app.request.pathInfo != '/documents/new' ? 'active' : '' }}">Analyses</a>
         <a href="/documents/new" class="{{ app.request.pathInfo == '/documents/new' ? 'active' : '' }}">New analysis</a>
         <a href="/authors" class="{{ app.request.pathInfo == '/authors' ? 'active' : '' }}">Authors</a>
+        <a href="/components" class="{{ app.request.pathInfo == '/components' ? 'active' : '' }}">Components</a>
     </nav>
     <nav class="topnav topnav-end" aria-label="Tools">
         <a href="/api/documents" target="_blank" rel="noopener">API</a>
