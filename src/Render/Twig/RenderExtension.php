@@ -32,6 +32,7 @@ final class RenderExtension extends AbstractExtension
     {
         return [
             new TwigFunction('mermaid_img', [$this, 'mermaidImage'], ['is_safe' => ['html']]),
+            new TwigFunction('mermaid_inline', [$this, 'mermaidInline'], ['is_safe' => ['html']]),
             // the HTML a Quill editor starts from: checklists and tables in the form Quill reads
             // not marked safe: it goes into an attribute (data-html), so Twig escapes its quotes
             // the list of authors offered by the author dropdown: name and email, in order (the first one is the default)
@@ -49,6 +50,24 @@ final class RenderExtension extends AbstractExtension
             $png = $this->mermaid->render($source);
 
             return sprintf('<img class="diagram" src="%s" alt="diagram">', htmlspecialchars($png, ENT_QUOTES));
+        } catch (\Throwable $e) {
+            return sprintf('<p class="warning">Diagram not rendered: %s</p><pre>%s</pre>', htmlspecialchars($e->getMessage()), htmlspecialchars($source));
+        }
+    }
+
+    /**
+     * Like mermaidImage(), for a browser: the PNG is embedded as a data URI, since the file path of the PDF image means nothing to it.
+     */
+    public function mermaidInline(string $source): string
+    {
+        try {
+            $png = $this->mermaid->render($source);
+            $bytes = file_get_contents($png);
+            if ($bytes === false) {
+                throw new \RuntimeException(sprintf('Cannot read %s', $png));
+            }
+
+            return sprintf('<img class="diagram" src="data:image/png;base64,%s" alt="diagram">', base64_encode($bytes));
         } catch (\Throwable $e) {
             return sprintf('<p class="warning">Diagram not rendered: %s</p><pre>%s</pre>', htmlspecialchars($e->getMessage()), htmlspecialchars($source));
         }

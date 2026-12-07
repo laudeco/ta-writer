@@ -88,6 +88,16 @@ final class DocumentModelBuilder
         }
 
         $dependencies = $this->dependencies($doc['dependencies'] ?? [], $index);
+        $graph = new DependencyGraphBuilder();
+        $legend = $graph->items($dependencies);
+        $numbers = [];
+        foreach ($legend as $item) {
+            $numbers[$item['ref']] = $item['number'];
+        }
+        foreach ($dependencies as $i => $dep) {
+            $dependencies[$i]['fromNumber'] = $numbers[$dep['from']] ?? null;
+            $dependencies[$i]['toNumber'] = $numbers[$dep['to']] ?? null;
+        }
 
         return [
             'project' => $doc['project'] ?? [],
@@ -98,7 +108,8 @@ final class DocumentModelBuilder
             'dependenciesPageLink' => $doc['dependenciesPageLink'] ?? null,
             'epics' => $epics,
             'dependencies' => $dependencies,
-            'dependenciesGantt' => (new DependencyGanttBuilder())->build($dependencies),
+            'dependenciesGraph' => $graph->build($dependencies),
+            'dependenciesLegend' => $legend,
             'acCoverage' => $this->acCoverage($epics),
             'sqlImpact' => $this->sqlImpact($epics),
         ];

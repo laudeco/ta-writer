@@ -42,11 +42,21 @@
         <tbody>
         {% for dep in doc.dependencies %}
             <tr>
-                <td>{% if dep.toLink is not null %}<a href="{{ dep.toLink }}">{{ dep.toTitle }}</a>{% else %}{{ dep.toTitle }}{% endif %}</td>
-                <td>{% if dep.fromLink is not null %}<a href="{{ dep.fromLink }}">{{ dep.fromTitle }}</a>{% else %}{{ dep.fromTitle }}{% endif %}</td>
+                <td>{% if dep.toNumber is not null %}{{ dep.toNumber }}. {% endif %}{% if dep.toLink is not null %}<a href="{{ dep.toLink }}">{{ dep.toTitle }}</a>{% else %}{{ dep.toTitle }}{% endif %}</td>
+                <td>{% if dep.fromNumber is not null %}{{ dep.fromNumber }}. {% endif %}{% if dep.fromLink is not null %}<a href="{{ dep.fromLink }}">{{ dep.fromTitle }}</a>{% else %}{{ dep.fromTitle }}{% endif %}</td>
             </tr>
         {% endfor %}
         </tbody>
     </table>
-    {% if doc.dependenciesGantt is not empty %}<div class="diagram-block">{{ mermaid_img(doc.dependenciesGantt) }}</div>{% endif %}
+    {% if doc.dependenciesGraph is not empty %}
+        <div class="diagram-block">{{ mermaid_img(doc.dependenciesGraph) }}</div>
+        <table class="grid" style="font-size:7.5pt">
+            <thead><tr><th style="width:8%">#</th><th>Item</th></tr></thead>
+            <tbody>
+            {% for item in doc.dependenciesLegend %}
+                <tr><td>{{ item.number }}</td><td>{% if item.link is not null %}<a href="{{ item.link }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
 {% endif %}

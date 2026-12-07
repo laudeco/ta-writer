@@ -38,7 +38,9 @@ final class MarkdownRendererTest extends TestCase
         self::assertStringContainsString('## DEMO1 E1 - Epic one', $markdown);
         self::assertStringContainsString('#### DEMO1 E1 TS1 Subtask#1 - Create the class', $markdown);
         self::assertStringContainsString('```mermaid', $markdown);
-        self::assertStringContainsString('is blocked by [DEMO1 E1 TS1 - Storage](https://wiki.example/pages/1)', $markdown);
+        self::assertStringContainsString('| Blocked | Blocked by |', $markdown);
+        self::assertStringContainsString('| 2. DEMO1 E1 TS2 - Other | 1. [DEMO1 E1 TS1 - Storage](https://wiki.example/pages/1) |', $markdown);
+        self::assertStringContainsString("| # | Item |\n| --- | --- |\n| 1 | [DEMO1 E1 TS1 - Storage](https://wiki.example/pages/1) |", $markdown);
     }
 
     public function testCalculatedSectionsArePresent(): void
@@ -58,7 +60,7 @@ final class MarkdownRendererTest extends TestCase
         $doc['epics'][0]['technicalStories'][] = ['title' => 'Other', 'reference' => 'TS2', 'subtasks' => []];
         $doc['dependencies'] = [['from' => 'TS1', 'to' => 'TS2']];
 
-        self::assertStringContainsString('- DEMO1 E1 TS2 - Other is blocked by DEMO1 E1 TS1 - Storage', $this->render($doc));
+        self::assertStringContainsString('| 2. DEMO1 E1 TS2 - Other | 1. DEMO1 E1 TS1 - Storage |', $this->render($doc));
     }
 
     public function testAnchorsFollowGithubRules(): void

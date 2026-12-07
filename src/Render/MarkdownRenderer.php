@@ -140,15 +140,29 @@ final class MarkdownRenderer
         $out[] = '';
         if ($model['dependencies'] === []) {
             $out[] = '_No dependency._';
+        } else {
+            $out[] = '| Blocked | Blocked by |';
+            $out[] = '| --- | --- |';
+            foreach ($model['dependencies'] as $dep) {
+                $out[] = sprintf(
+                    '| %s | %s |',
+                    $this->numbered($dep['toNumber'] ?? null, $dep['toTitle'], $dep['toLink']),
+                    $this->numbered($dep['fromNumber'] ?? null, $dep['fromTitle'], $dep['fromLink']),
+                );
+            }
         }
-        foreach ($model['dependencies'] as $dep) {
-            $out[] = sprintf('- %s is blocked by %s', $this->link($dep['toTitle'], $dep['toLink']), $this->link($dep['fromTitle'], $dep['fromLink']));
-        }
-        if (($model['dependenciesGantt'] ?? '') !== '') {
+        if (($model['dependenciesGraph'] ?? '') !== '') {
             $out[] = '';
             $out[] = '```mermaid';
-            $out[] = rtrim($model['dependenciesGantt']);
+            $out[] = rtrim($model['dependenciesGraph']);
             $out[] = '```';
+            $out[] = '';
+            // the legend of the numbered diamonds, right under the chart (the preview and the PDF show it smaller)
+            $out[] = '| # | Item |';
+            $out[] = '| --- | --- |';
+            foreach ($model['dependenciesLegend'] as $item) {
+                $out[] = sprintf('| %d | %s |', $item['number'], $this->escapeCell($this->link($item['title'], $item['link'])));
+            }
         }
         $out[] = '';
 
@@ -163,6 +177,12 @@ final class MarkdownRenderer
         $slug = strtolower(trim((string) preg_replace('/[^\p{L}\p{N}\s-]/u', '', $heading)));
 
         return (string) preg_replace('/\s+/', '-', $slug);
+    }
+
+    /** "2. Title" (linked): the number is the one of the diamond of the dependency chart. */
+    private function numbered(?int $number, string $title, ?string $pageLink): string
+    {
+        return $this->escapeCell(($number !== null ? $number.'. ' : '').$this->link($title, $pageLink));
     }
 
     private function link(string $title, ?string $pageLink): string
