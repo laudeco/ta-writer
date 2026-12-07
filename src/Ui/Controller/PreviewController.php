@@ -38,7 +38,7 @@ final class PreviewController extends AbstractController
     }
 
     /**
-     * Form field `path`: `document`, `header` (project, author, dependencies), or the section as `epics.0`,
+     * Form field `path`: `document`, `header` (project, author), `dependencies`, or the section as `epics.0`,
      * `epics.0.technicalStories.2`, `epics.0.technicalStories.2.subtasks.1` (kind and position, top to bottom).
      */
     #[Route('/editor/preview', name: 'ui_preview', methods: ['POST'])]
@@ -56,7 +56,9 @@ final class PreviewController extends AbstractController
 
             $document = $this->normalizer->normalize($scoped, $this->formBuilder->build(), $originalFormat);
             $markdown = $this->renderer->render($this->builder->build($document));
-            if (!in_array($path, ['document', 'header'], true)) {
+            if ($path === 'dependencies') {
+                $markdown = $this->dependenciesOnly($markdown);
+            } elseif (!in_array($path, ['document', 'header'], true)) {
                 $markdown = $this->withoutHeader($markdown);
             }
             $html = PreviewDiagrams::placeholders($this->converter->toHtml($markdown, 'markdown'));
@@ -94,6 +96,16 @@ final class PreviewController extends AbstractController
         }
 
         return new BinaryFileResponse($png, Response::HTTP_OK, ['Content-Type' => 'image/png', 'Cache-Control' => 'private, max-age=3600']);
+    }
+
+    /**
+     * The dependencies section (its table, its chart and its legend), the last of the document.
+     */
+    private function dependenciesOnly(string $markdown): string
+    {
+        $position = strrpos($markdown, "\n## Dependencies\n");
+
+        return $position === false ? $markdown : substr($markdown, $position + 1);
     }
 
     /**

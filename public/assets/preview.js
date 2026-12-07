@@ -15,6 +15,9 @@
 
     // "epics.0.technicalStories.2": the kind and the position of each item from the top of the document
     function pathOf(el) {
+        if (el.getAttribute('data-nav-section') === 'dependencies') {
+            return 'dependencies';
+        }
         if (el.hasAttribute('data-nav-section')) {
             return 'header';
         }

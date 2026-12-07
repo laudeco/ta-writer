@@ -27,6 +27,11 @@ final class SectionScopeTest extends TestCase
         ];
     }
 
+    public function testTheDependenciesKeepTheWholeDocumentToTitleTheirItems(): void
+    {
+        self::assertSame($this->raw(), SectionScope::for($this->raw(), 'dependencies'));
+    }
+
     public function testTheDocumentIsKeptAsItIs(): void
     {
         $raw = $this->raw();

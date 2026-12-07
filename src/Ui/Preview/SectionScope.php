@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Ui\Preview;
 
 /**
- * The part of a submitted (not yet validated) document that a preview shows: the whole document, its header only, or
+ * The part of a submitted (not yet validated) document that a preview shows: the whole document, its header only, the whole document for its dependencies, or
  * one section with the chain of items leading to it. Positions are the order of the submitted form.
  */
 final class SectionScope
@@ -18,7 +18,8 @@ final class SectionScope
     public static function for(array $raw, string $path): ?array
     {
         return match (true) {
-            $path === 'document' => $raw,
+            // the dependencies are titled from the items they point to: the whole document is needed
+            $path === 'document', $path === 'dependencies' => $raw,
             $path === 'header' => self::header($raw),
             default => self::section($raw, $path),
         };
