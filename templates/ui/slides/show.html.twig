@@ -1,0 +1,139 @@
+{# One analysis as reveal.js slides. Standalone page (no top bar): epics across, technical stories next, subtasks stacked below. reveal.js comes from cdnjs, pinned and checked by hash. #}
+{% set fmt = doc.format %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <link rel="icon" href="data:,">
+    <title>{{ doc.project.name|default('Technical analysis') }} slides</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.1.0/reveal.min.css" integrity="sha384-1RYZY7bWr47av1F0MzHgCbqOI7hIwg9dvdmXpRYIaK1mf1sxSE8pReydle4L0NAK" crossorigin="anonymous">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.1.0/theme/white.min.css" integrity="sha384-8UhmY3T2olG6oZIfOyb1oUGwYshcwnIUeerEsJfMXfZq7EGWLTMIm1ESdsinvXig" crossorigin="anonymous" media="(prefers-color-scheme: light)">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.1.0/theme/black.min.css" integrity="sha384-SkQTnBlVo6J+FvJ1giNmP5AhK3ijlMXjD2tjVUQsmKUvLgCmvnC/PeBxwdnn7b/i" crossorigin="anonymous" media="(prefers-color-scheme: dark)">
+    <link rel="stylesheet" href="/assets/slides.css">
+</head>
+<body>
+<a class="slides-back" href="/documents/{{ id }}/edit">Back to editor</a>
+<p class="slides-status" data-slides-status role="status">Loading slides…</p>
+<div class="reveal" data-slides-root hidden>
+<div class="slides">
+
+{# 1. title #}
+<section>
+    <p class="eyebrow">Technical analysis</p>
+    <h1>{{ doc.project.name|default('Untitled analysis') }}</h1>
+    <p class="ref">{{ doc.project.reference|default('') }}</p>
+    <p class="meta">{{ doc.author.name|default('') }} · version {{ doc.version|default('—') }}</p>
+    <aside class="notes">Press S for the speaker view, O for the overview, ? for all shortcuts.</aside>
+</section>
+
+{% if empty %}
+<section>
+    <h2>Nothing to present yet</h2>
+    <p>This analysis has no epic. Add one in the editor, then open the slides again.</p>
+    <p><a href="/documents/{{ id }}/edit">Open the editor</a></p>
+</section>
+{% endif %}
+
+{% for epic in doc.epics %}
+{# 2. one horizontal column per epic: framing, then diagrams #}
+<section>
+    <section>
+        <p class="eyebrow">Epic {{ loop.index }} of {{ doc.epics|length }}</p>
+        <h2>{{ epic.displayTitle }}</h2>
+        {% if epic.context is not empty %}<p class="lead">{{ epic.context }}</p>{% endif %}
+        {% if epic.what is not empty %}<div class="text">{{ epic.what|content_html(fmt) }}</div>{% endif %}
+        {% for resource in epic.resources %}<aside class="notes">{{ resource.content|content_html(fmt) }}</aside>{% endfor %}
+    </section>
+    {% if epic.technicalStories is not empty %}
+    <section>
+        <h2>What each technical story covers</h2>
+        <table class="coverage">
+            <thead><tr><th scope="col">Technical story</th><th scope="col">Criteria covered</th><th scope="col">Subtasks</th></tr></thead>
+            <tbody>
+            {% for ts in epic.technicalStories %}
+                <tr>
+                    <th scope="row">{{ ts.displayTitle }}</th>
+                    <td>{% if ts.acceptanceCriteriaCovered is empty %}<span class="muted">none</span>{% else %}{{ ts.acceptanceCriteriaCovered|join(', ') }}{% endif %}</td>
+                    <td>{{ ts.subtasks|length }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% endif %}
+    {% for diagram in epic.diagrams %}
+    <section>
+        <h2>{{ epic.displayTitle }}</h2>
+        <div class="diagram-block">{{ mermaid_inline(diagram.content) }}</div>
+    </section>
+    {% endfor %}
+</section>
+
+{# 3. one column per technical story: its summary, then each subtask (and its How), then diagrams #}
+{% for ts in epic.technicalStories %}
+<section>
+    <section>
+        <p class="eyebrow">Technical story {{ loop.index }} of {{ loop.length }}</p>
+        <h2>{{ ts.displayTitle }}</h2>
+        {% if ts.what is not empty %}<h3>What</h3><div class="text">{{ ts.what|content_html(fmt) }}</div>{% endif %}
+        {% if ts.why is not empty %}<h3>Why</h3><div class="text">{{ ts.why|content_html(fmt) }}</div>{% endif %}
+        {% if ts.acceptanceCriteriaCovered is not empty %}
+        <h3>Criteria covered</h3>
+        <ul class="criteria">{% for ac in ts.acceptanceCriteriaCovered %}<li>{{ ac }}</li>{% endfor %}</ul>
+        {% endif %}
+        {% if ts.featureToggles is not empty %}<p class="chips">{% for toggle in ts.featureToggles %}<span class="chip">toggle {{ toggle }}</span>{% endfor %}</p>{% endif %}
+        {% if ts.context is not empty %}<aside class="notes">{{ ts.context }}</aside>{% endif %}
+    </section>
+    {% for diagram in ts.diagrams %}
+    <section>
+        <h2>{{ ts.displayTitle }}</h2>
+        <div class="diagram-block">{{ mermaid_inline(diagram.content) }}</div>
+    </section>
+    {% endfor %}
+    {% for sub in ts.subtasks %}
+    <section>
+        <p class="eyebrow">Subtask {{ loop.index }} of {{ loop.length }}</p>
+        <h2>{{ sub.displayTitle }}</h2>
+        <p class="chips">
+            {% if sub.component is not null %}<span class="chip">component {{ sub.component.name }}</span>{% endif %}
+            {% if sub.featureToggle is not null %}<span class="chip">toggle {{ sub.featureToggle }}</span>{% endif %}
+            {% if sub.criterion is not null %}<span class="chip ok">{{ sub.criterion }}</span>{% endif %}
+            {% if sub.sqlImpact is not null %}<span class="chip warn">{{ sub.sqlImpact.nbColumns }} columns · {{ sub.sqlImpact.nbRows }} rows</span>{% endif %}
+        </p>
+        {% if sub.what is not empty %}<h3>What</h3><div class="text">{{ sub.what|content_html(fmt) }}</div>{% endif %}
+        {% if sub.where is not empty %}<h3>Where</h3><div class="text">{{ sub.where|content_html(fmt) }}</div>{% endif %}
+        {% if sub.why is not empty %}<aside class="notes">{{ sub.why|content_html(fmt) }}</aside>{% endif %}
+    </section>
+    {% if sub.how is not empty or sub.diagrams is not empty %}
+    <section>
+        <p class="eyebrow">{{ sub.reference|default(sub.title) }}</p>
+        <h2>How</h2>
+        {% if sub.how is not empty %}<div class="text">{{ sub.how|content_html(fmt) }}</div>{% endif %}
+        {% for diagram in sub.diagrams %}<div class="diagram-block">{{ mermaid_inline(diagram.content) }}</div>{% endfor %}
+    </section>
+    {% endif %}
+    {% endfor %}
+</section>
+{% endfor %}
+{% endfor %}
+
+{# 4. closing #}
+<section>
+    <h2>Summary</h2>
+    <ul class="summary">
+        <li><strong>{{ stats.epics }}</strong> {{ stats.epics == 1 ? 'epic' : 'epics' }}</li>
+        <li><strong>{{ stats.stories }}</strong> technical {{ stats.stories == 1 ? 'story' : 'stories' }}</li>
+        <li><strong>{{ stats.subtasks }}</strong> {{ stats.subtasks == 1 ? 'subtask' : 'subtasks' }}</li>
+        <li><strong>{{ stats.diagrams }}</strong> {{ stats.diagrams == 1 ? 'diagram' : 'diagrams' }}</li>
+    </ul>
+    <p><a href="/documents/{{ id }}/edit">Back to editor</a></p>
+</section>
+
+</div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/reveal.js/5.1.0/reveal.min.js" integrity="sha384-Xxv4gyBFvSgy+SmWELnBPSWXP3n3fVSRQZVduifAPNK/+S0/6C/lBAQIYRipwM9k" crossorigin="anonymous"></script>
+<script src="/assets/slides.js"></script>
+</body>
+</html>

@@ -209,6 +209,14 @@ never exported.
 The Markdown export has one section per epic, technical story and subtask, with the reference in every title, and a
 **Dependencies** section at the end. Each dependency links to the `pageLink` stored in the JSON when there is one.
 
+## Slides
+
+`GET /documents/{id}/slides` presents an analysis with reveal.js (button "Present slides" in the list and in the editor).
+Epics go across, technical stories follow, and each subtask is stacked below its story (what and where, then how).
+Slides are numbered `n/total`; `S` opens the speaker notes, `O` the overview, `?` the shortcuts, and `?print-pdf` exports a PDF.
+reveal.js 5.1.0 is loaded from cdnjs with a pinned version and subresource hashes, so the page needs network access
+(the rest of the app serves its libraries from `public/assets/vendor`). When the library cannot load, the page says so.
+
 ## Project layout
 
 ```
@@ -279,3 +287,23 @@ default of a new analysis. An author is identified by its email, which is unique
   (`author: {name, username, email}`): changing or removing an author in the list does not change the analyses that already
   chose it. An author no longer in the list stays selected, marked "(not in the list)".
 
+## Components
+
+The list of components is kept in `data/components.json` (`TA_COMPONENTS_FILE`, relative to the project; `data/` is not in
+git). A component has a **name** (required, unique in the list, the case does not count), and optionally the **address of
+its Confluence page**, the **name of its Jira component** and a **label** (no space).
+
+- **Page**: *Components* in the top bar. Add, change and remove components there.
+- **Commands**: `make console c="app:component:add Billing --confluence-page=https://… --jira=billing-core --label=billing"`,
+  `app:component:list`, `app:component:remove <name>`.
+- **In an analysis**, a subtask names one component in a dropdown of the list. The analysis keeps the **name** only: a name
+  that is no longer in the list stays selected ("(not in the list)"), is written as it is and is reported as a warning.
+- **AGIR**: the "TA Component" cell of the subtask page holds the name, linked to the Confluence page when there is one; the
+  label is added to the page (on creation, and on update to the labels the page already has, if its edit form has a label
+  field, otherwise the publication says so).
+- **Jira**: the components field of the subtask issue is filled with the Jira component, when there is one. Jira refuses a
+  name that is not a component of the project.
+- **Markdown**: `- Component: Billing #billing` (the `#label` only when there is a label).
+- **Other formats** (PDF, slides, Confluence API): the name only.
+- **End of the Markdown and PDF exports**: a "Components" section lists the components that subtasks name, sorted by name,
+  each with its subtasks (linked to their page when they have one); the Markdown shows the `#label` there too.

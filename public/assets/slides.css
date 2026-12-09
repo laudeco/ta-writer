@@ -1,0 +1,60 @@
+/* Slides page: reveal.js sets the theme (light or dark); this file only adapts the content to the app's look. */
+:root {
+    --slides-primary: #4f46e5;
+    --slides-ok: #15803d;
+    --slides-warn: #b45309;
+    --slides-muted: #64748b;
+}
+@media (prefers-color-scheme: dark) {
+    :root { --slides-primary: #a5b4fc; --slides-ok: #4ade80; --slides-warn: #fbbf24; --slides-muted: #94a3b8; }
+}
+
+.slides-back {
+    position: fixed; top: 10px; left: 12px; z-index: 30;
+    font: 600 14px/1 system-ui, sans-serif; text-decoration: none;
+    color: var(--slides-primary); padding: 8px 10px; border-radius: 6px;
+}
+.slides-back:hover, .slides-back:focus-visible { outline: 2px solid var(--slides-primary); }
+
+.slides-status { font: 16px/1.4 system-ui, sans-serif; padding: 56px 16px 0; text-align: center; }
+.slides-status.is-error { color: #b91c1c; font-weight: 600; }
+
+.reveal { font-size: 28px; }
+.reveal .slides section { text-align: left; }
+.reveal h1, .reveal h2, .reveal h3 { text-transform: none; }
+.reveal h1 { font-size: 2em; }
+.reveal h2 { font-size: 1.35em; margin-bottom: 0.5em; }
+.reveal h3 { font-size: 0.8em; margin: 0.8em 0 0.2em; color: var(--slides-primary); }
+.reveal .eyebrow { margin: 0 0 0.3em; font-size: 0.6em; letter-spacing: 0.06em; text-transform: uppercase; color: var(--slides-muted); }
+.reveal .lead { font-size: 0.9em; }
+.reveal .ref { font-size: 0.9em; font-weight: 600; color: var(--slides-primary); }
+.reveal .meta, .reveal .muted { color: var(--slides-muted); font-size: 0.8em; }
+
+/* long text scrolls inside the slide instead of being cut */
+.reveal .text { font-size: 0.72em; max-height: 480px; overflow-y: auto; }
+.reveal .text p, .reveal .text li { margin: 0.3em 0; }
+.reveal .text pre { font-size: 0.8em; width: 100%; box-shadow: none; }
+.reveal .text code { font-size: 0.85em; }
+.reveal ul { display: block; }
+.reveal .criteria, .reveal .summary { font-size: 0.8em; }
+
+.reveal .chips { margin: 0 0 0.6em; font-size: 0.55em; }
+.reveal .chip { display: inline-block; margin-right: 8px; padding: 2px 10px; border: 1px solid currentColor; border-radius: 999px; color: var(--slides-primary); }
+.reveal .chip.ok { color: var(--slides-ok); }
+.reveal .chip.warn { color: var(--slides-warn); }
+
+.reveal table.coverage { font-size: 0.6em; width: 100%; }
+.reveal table.coverage th, .reveal table.coverage td { text-align: left; padding: 6px 10px; }
+
+/* the image fits its block: never taller or wider than it, whatever the diagram's shape */
+.reveal .diagram-block { display: flex; justify-content: center; align-items: center; height: 540px; }
+.reveal .text + .diagram-block { height: 300px; }
+.reveal .diagram-block img.diagram {
+    width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain;
+    margin: 0; border: 0; box-shadow: none;
+}
+
+/* narrow screens: the content is scaled by reveal; keep the back link off the first line */
+@media (max-width: 480px) {
+    .slides-back { font-size: 12px; padding: 6px 8px; }
+}
