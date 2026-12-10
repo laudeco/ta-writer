@@ -7,6 +7,7 @@ namespace App\Publication\Adapter;
 use App\Jira\JiraClient;
 use App\Jira\JiraSyncOptions;
 use App\Jira\JiraTicketSynchronizer;
+use App\Publication\Agir\DependenciesPage;
 use App\Publication\Agir\EditorFormat;
 use App\Publication\Agir\StorageTemplate;
 use App\Publication\Agir\TaPageContent;
@@ -38,7 +39,7 @@ use App\Storage\TaRepositoryInterface;
  *
  * The diagrams are written the way app.diagram_export says (an attached image, a PlantUML macro, ...).
  * Not written by this path yet, and said in the result: resources (attachments), the Technical Analyst
- * (a user link), the dependencies page (its storage is not verified in the editor).
+ * (a user link). The "<project> - Dependencies" page is written under the root page, as a table.
  * Dry run: reads the reference pages and the parent page, writes nothing, and reports what would be done.
  */
 final class AgirPublisher implements PublisherInterface
@@ -261,9 +262,13 @@ final class AgirPublisher implements PublisherInterface
                 array_push($messages, ...$sync->linkBlocks($pairs, false));
             }
 
-            $messages[] = $selection->isAll()
-                ? 'Dependencies page: not written by the token path yet (its storage is not verified in the editor)'
-                : 'Dependencies page: not selected, skipped';
+            if ($selection->isAll()) {
+                // the links of the pages written in this run are in $updates, not yet in the document
+                $linked = $this->builder->build($this->writeBack->apply($request->document, $updates));
+                $this->writeDependenciesPage($space, $rootId, $linked, $updates, $messages);
+            } else {
+                $messages[] = 'Dependencies page: not selected, skipped';
+            }
             $status = 'done';
         } catch (\RuntimeException $e) {
             $messages[] = 'STOP: '.$e->getMessage();
@@ -274,6 +279,44 @@ final class AgirPublisher implements PublisherInterface
         }
 
         return new PublishResult($status, $messages);
+    }
+
+    /**
+     * Writes the "<project> - Dependencies" page under the root page, next to the epics: a blank page whose body is the
+     * table of the dependencies. The page of this title under the root is updated, otherwise it is created.
+     *
+     * @param array<string, mixed>                $model   the model, with the page links of this run
+     * @param array<string, array<string, mixed>> $updates
+     * @param list<string>                        $messages
+     */
+    private function writeDependenciesPage(string $space, string $rootId, array $model, array &$updates, array &$messages): void
+    {
+        $title = self::dependenciesTitle($model);
+        $body = DependenciesPage::html($model['dependencies'], $space);
+        $id = $this->client->findChild($space, $rootId, $title);
+        if ($id !== null) {
+            $this->client->update($id, $body);
+            $status = 'updated';
+        } else {
+            $elsewhere = $this->client->titledPages($space, $title);
+            if ($elsewhere !== []) {
+                $messages[] = sprintf('%s: a page of this title already exists in the space (%s) under another parent: not written. Handle it by hand.', $title, implode(', ', array_column($elsewhere, 'id')));
+
+                return;
+            }
+            $id = $this->client->createChild($space, $rootId, $this->client->pageTitle($rootId), $title, $body);
+            $status = 'created';
+        }
+        $messages[] = sprintf('%s: page %s', $title, $status);
+        $updates[''] = ($updates[''] ?? []) + ['dependenciesPageLink' => sprintf('%s/spaces/%s/pages/%s', rtrim($this->confluenceOrigin, '/'), $space, $id)];
+    }
+
+    /**
+     * @param array<string, mixed> $model
+     */
+    private static function dependenciesTitle(array $model): string
+    {
+        return sprintf('%s - Dependencies', (string) (($model['project']['reference'] ?? '') !== '' ? $model['project']['reference'] : 'Analysis'));
     }
 
     /**
@@ -464,7 +507,7 @@ final class AgirPublisher implements PublisherInterface
             $lines[] = 'Blocks links: only between the chosen stories';
         }
         $lines[] = $selection->isAll()
-            ? 'Dependencies page: not written by the token path yet'
+            ? sprintf('%s: page written under the root page (created or updated)', self::dependenciesTitle($model))
             : 'Dependencies page: not selected, skipped';
 
         return $lines;

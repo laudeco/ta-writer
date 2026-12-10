@@ -186,8 +186,9 @@ then:
 The box *Create the Jira tickets too* is unticked by default: then only the pages are written. Ticked, the Jira epics, stories
 and sub-tasks are created or adopted (`JIRA_PAT`), and Blocks links are made between the chosen stories.
 
-Not written by this path yet, and said in the result: diagrams and resources (attachments), the Technical Analyst (a user link)
-and the dependencies page.
+The `<project reference> - Dependencies` page is written under the root page, next to the epics, as a table (blocker, blocks)
+with a link to each page written. Not written by this path yet, and said in the result: resources (attachments) and the
+Technical Analyst (a user link).
 
 Setup, once: create the AGIR access token (`CONFLUENCE_AGIR_PAT`) in `.env.local`. Jira tickets need `JIRA_PAT`, only when the box is ticked.
 

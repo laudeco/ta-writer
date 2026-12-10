@@ -83,6 +83,11 @@ Convertis aujourd'hui : `classDiagram` (stéréotypes libres, `style X fill:` ga
 
 ## Vérifié sur l'instance
 
+Page `<référence projet> - Dependencies` : écrite sous la page racine, à côté des épics, depuis une page blanche (sans template).
+Corps = `EditorFormat::table(['Blocker', 'Blocks'], …)` ; chaque cellule est un `EditorFormat::pageLink` quand la page du nœud
+existe, sinon du texte échappé (`App\Publication\Agir\DependenciesPage`). Le rendu d'un lien de page **dans une cellule de
+tableau** reste à confirmer visuellement (vérifié seulement dans un paragraphe).
+
 Test du 2026-11-30 sur la page de test `3536716608` (sous 3533407796), mise à jour par `AgirActionClient::update`
 avec un élément de chaque type. Relecture : panneau What (darkgreen) et Why (darkorange), code SQL échappé,
 warning, macro Jira (clé conservée), macro pagestatus, lien vers la page TS 3399544715, tableau d'en-têtes.
