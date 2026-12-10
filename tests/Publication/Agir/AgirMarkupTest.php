@@ -42,4 +42,25 @@ final class AgirMarkupTest extends TestCase
         self::assertStringNotContainsString('<h2', $html);
         self::assertStringNotContainsString('<img', $html);
     }
+
+    public function testTablesBecomeEditorTables(): void
+    {
+        $html = AgirMarkup::html("| Column | Insert 1 |\n|---|:-:|\n| `id` | 3076 |");
+
+        self::assertStringContainsString('<table class="wrapped confluenceTable"><tbody>', $html);
+        self::assertStringContainsString('<th class="confluenceTh">Column</th>', $html);
+        self::assertStringContainsString('<td class="confluenceTd"><code>id</code></td>', $html);
+        self::assertStringNotContainsString('<thead', $html);
+        self::assertStringNotContainsString('align', $html);
+        self::assertStringNotContainsString('|', $html);
+    }
+
+    public function testTaskListsBecomeBoxedBullets(): void
+    {
+        $html = AgirMarkup::html("- [ ] Add the column\n- [x] Add the index");
+
+        self::assertStringContainsString("<li>\u{2610} Add the column</li>", $html);
+        self::assertStringContainsString("<li>\u{2611} Add the index</li>", $html);
+        self::assertStringNotContainsString('<input', $html);
+    }
 }
