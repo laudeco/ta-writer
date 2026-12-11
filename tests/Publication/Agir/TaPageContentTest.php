@@ -147,7 +147,7 @@ final class TaPageContentTest extends TestCase
         self::assertContains('sqlImpact (SQL rows and records are not mapped yet)', $content['skipped']);
     }
 
-    public function testResourcesArePublishedAsALinkPanel(): void
+    public function testEachResourceIsPublishedInItsOwnPanel(): void
     {
         $node = ['title' => 'Epic', 'reference' => 'E1', 'resources' => [
             ['type' => 'Lucid', 'content' => 'https://lucid.example/doc'],
@@ -155,10 +155,12 @@ final class TaPageContentTest extends TestCase
         ]];
         $content = TaPageContent::forNode(TaPageContent::KIND_EPIC, $node);
 
-        $panel = end($content['panels']);
-        self::assertStringContainsString('title=Resources', $panel);
-        self::assertStringContainsString('<a href="https://lucid.example/doc">https://lucid.example/doc</a>', $panel);
-        self::assertStringContainsString('Note: see the wiki', $panel);
+        $panels = array_slice($content['panels'], -2);
+        self::assertCount(2, $panels);
+        self::assertStringContainsString('title=Resource - Lucid', $panels[0]);
+        self::assertStringContainsString('<a href="https://lucid.example/doc">https://lucid.example/doc</a>', $panels[0]);
+        self::assertStringContainsString('title=Resource - Note', $panels[1]);
+        self::assertStringContainsString('see the wiki', $panels[1]);
     }
 
     public function testTechnicalStoryHasNoNameRowAndListsItsCriteria(): void

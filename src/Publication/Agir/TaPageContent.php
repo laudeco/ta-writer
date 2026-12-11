@@ -132,17 +132,17 @@ final class TaPageContent
         }
 
         $resources = array_values(array_filter((array) ($node['resources'] ?? []), 'is_array'));
-        if ($resources !== []) {
-            $items = array_map(static function (array $resource): string {
-                $type = trim((string) ($resource['type'] ?? ''));
-                $content = trim((string) ($resource['content'] ?? ''));
-                $link = preg_match('#^https?://#i', $content) === 1
-                    ? EditorFormat::externalLink($content, $content)
-                    : AgirMarkup::inline($content);
-
-                return sprintf('<p>%s%s</p>', $type !== '' ? EditorFormat::plain($type.': ') : '', $link);
-            }, $resources);
-            $panels[] = EditorFormat::panel('Resources', 'darkblue', implode('', $items));
+        // one panel per resource, so each of them is a block of its own on the page
+        foreach ($resources as $resource) {
+            $type = trim(str_replace('|', '/', (string) ($resource['type'] ?? '')));
+            $content = trim((string) ($resource['content'] ?? ''));
+            if ($content === '') {
+                continue;
+            }
+            $link = preg_match('#^https?://#i', $content) === 1
+                ? EditorFormat::externalLink($content, $content)
+                : AgirMarkup::inline($content);
+            $panels[] = EditorFormat::panel($type !== '' ? 'Resource - '.$type : 'Resource', 'darkblue', sprintf('<p>%s</p>', $link));
         }
 
         return ['cells' => $cells, 'optional' => $optional, 'panels' => $panels, 'skipped' => $skipped, 'labels' => $labels];

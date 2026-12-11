@@ -91,7 +91,8 @@ final class PageBodyBuilder
 
         $check = $this->intro((string) ($sub['context'] ?? '')).$this->storage->content($sub['what'], $format, $files);
         $why = trim($sub['why']) === '' ? '' : $this->panel('darkorange', 'Why', $this->storage->content($sub['why'], $format, $files));
-        $info = $this->storage->content(trim($sub['where']."\n\n".$sub['how']), $format, $files).$this->diagrams($sub['diagrams'], $files).$this->resources($sub['resources'], $format);
+        $info = $this->storage->content(trim($sub['where']."\n\n".$sub['how']), $format, $files).$this->diagrams($sub['diagrams'], $files);
+        $resources = $this->resources($sub['resources'], $format);
 
         return '<ac:layout><ac:layout-section ac:type="two_left_sidebar"><ac:layout-cell>'
             .'<ac:structured-macro ac:name="details" ac:schema-version="1"><ac:rich-text-body>'.$details.'</ac:rich-text-body></ac:structured-macro>'
@@ -99,6 +100,7 @@ final class PageBodyBuilder
             .$this->panel('darkgreen', 'Check', $check !== '' ? $check : '<p>-</p>')
             .$why
             .$this->panel('darkblue', 'Info', $info !== '' ? $info : '<p>-</p>')
+            .$resources
             .'</ac:layout-cell></ac:layout-section></ac:layout>';
     }
 
@@ -161,12 +163,19 @@ final class PageBodyBuilder
         if ($resources === []) {
             return '';
         }
-        $items = '';
+        // one panel per resource, so each of them is a block of its own on the page
+        $out = '';
         foreach ($resources as $resource) {
-            $items .= sprintf('<li>(%s) %s</li>', $this->e($resource['type']), $this->e($resource['content']));
+            $content = trim($resource['content']);
+            if ($content === '') {
+                continue;
+            }
+            $type = trim(str_replace('|', '/', $resource['type']));
+            $body = preg_match('#^https?://#i', $content) === 1 ? $this->link($content, $content) : $this->e($content);
+            $out .= $this->panel('darkblue', $this->e($type !== '' ? 'Resource - '.$type : 'Resource'), '<p>'.$body.'</p>');
         }
 
-        return '<h2>Resources / Target Impact</h2><ul>'.$items.'</ul>';
+        return $out;
     }
 
     /**
