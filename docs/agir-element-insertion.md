@@ -64,10 +64,12 @@ Un écrit ne suit jamais sa redirection. Un 401 ou 403 lève une erreur de jeton
 ## Labels des pages créées depuis un template
 
 Une page créée par le formulaire de création n'hérite pas du template : seul son corps est copié. Les labels du
-template sont donc lus (`templateOf`) et envoyés à la création (`labelsString`). Constaté : le template TS porte
-`andocpbl alphasprintbacklog andoctbl an_tbl_ts`. Non vérifié : que `docreatepage.action` applique `labelsString`
-sur cette instance (champ standard de Confluence, mais pas de page de test créée). Les pages déjà existantes
-ne sont pas modifiées par un `update`.
+template sont lus (`templateOf`, champ caché `labelsString`) puis posés après chaque création ou mise à jour par
+`addLabels($id, $labels)` : GET puis POST JSON `[{"name","prefix":"global","id"}]` sur
+`/rest/ui/1.0/content/{id}/labels`, l'endpoint de la boîte de dialogue des labels de l'éditeur. Constaté : le
+formulaire d'édition d'une page n'a pas de champ `labelsString` (un `update` ne pouvait donc rien poser), et rien ne
+prouvait que `docreatepage.action` applique celui du formulaire de création. Les labels déjà présents sont conservés.
+Non vérifié sur l'instance : le POST lui-même (format relevé dans le JS de l'éditeur, pas de page de test créée).
 
 ## Diagrammes : méthode d'export
 

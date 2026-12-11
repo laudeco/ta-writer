@@ -353,9 +353,7 @@ final class AgirPublisher implements PublisherInterface
         // there. A page of the same title elsewhere is not taken: the root page decides. The link in the analysis is ignored.
         $id = $this->client->findChild($space, $parentId, $title);
         if ($id !== null) {
-            if (!$this->client->update($id, $body, null, $content['labels'])) {
-                $messages[] = sprintf('%s: the label of the component (%s) was not added: the edit form of the page has no label field. Add it by hand.', $title, implode(' ', $content['labels']));
-            }
+            $this->client->update($id, $body);
             $status = 'updated';
         } else {
             // AGIR refuses two pages of one title in a space: a page of this title elsewhere is reported, not recreated
@@ -366,8 +364,13 @@ final class AgirPublisher implements PublisherInterface
                 return null;
             }
             $parentTitle = $parentTitles[$parentId] ??= $this->client->pageTitle($parentId);
-            $id = $this->client->createChild($space, $parentId, $parentTitle, $title, $body, array_values(array_unique(array_merge($template['labels'], $content['labels']))));
+            $id = $this->client->createChild($space, $parentId, $parentTitle, $title, $body);
             $status = 'created';
+        }
+        // the labels of the template and of the component, on the page whether it is new or already there
+        $failed = $this->client->addLabels($id, array_merge($template['labels'], $content['labels']));
+        if ($failed !== []) {
+            $messages[] = sprintf('%s: the labels (%s) were not added. Add them by hand.', $title, implode(' ', $failed));
         }
         $messages[] = sprintf('%s: page %s', $title, $status);
         if ($files !== [] && $pending) {

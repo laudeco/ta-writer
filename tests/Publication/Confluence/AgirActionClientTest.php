@@ -123,6 +123,38 @@ final class AgirActionClientTest extends TestCase
         self::assertSame('My page', $sent[1]['body']['title']);
     }
 
+    public function testAddLabelsPostsOnlyTheMissingOnesToTheEditorEndpoint(): void
+    {
+        $calls = [];
+        $responses = [
+            new MockResponse('{"labels":[{"name":"andocpbl","prefix":"global","id":1}]}', ['http_code' => 200]),
+            new MockResponse('{}', ['http_code' => 200]),
+        ];
+        $http = new MockHttpClient(function (string $method, string $url, array $options) use (&$calls, &$responses): MockResponse {
+            $calls[] = [$method, $url, $options['body'] ?? ''];
+
+            return array_shift($responses) ?? new MockResponse('', ['http_code' => 500]);
+        });
+        $client = new AgirActionClient($http, 'https://agir.test', 'secret');
+
+        self::assertSame([], $client->addLabels('42', ['andocpbl', 'an_tbl_subtask']));
+        self::assertCount(2, $calls);
+        self::assertSame('GET', $calls[0][0]);
+        self::assertStringEndsWith('/rest/ui/1.0/content/42/labels', $calls[0][1]);
+        self::assertSame('POST', $calls[1][0]);
+        self::assertSame([['name' => 'an_tbl_subtask', 'prefix' => 'global', 'id' => 1]], json_decode($calls[1][2], true));
+    }
+
+    public function testAddLabelsReportsTheOnesThatFailed(): void
+    {
+        $responses = [new MockResponse('{"labels":[]}', ['http_code' => 200]), new MockResponse('no', ['http_code' => 403])];
+        $client = new AgirActionClient(new MockHttpClient(function () use (&$responses): MockResponse {
+            return array_shift($responses) ?? new MockResponse('', ['http_code' => 500]);
+        }), 'https://agir.test', 'secret');
+
+        self::assertSame(['billing'], $client->addLabels('42', ['billing']));
+    }
+
     public function testUpdateAddsTheLabelsToTheOnesOfThePage(): void
     {
         $sent = [];

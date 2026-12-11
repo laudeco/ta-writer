@@ -75,10 +75,11 @@ final class AgirChildPage
             return new PublishResult('dry-run', array_merge($lines, ['nothing written']));
         }
 
-        $id = $this->client->createChild($space, $parent, $parentTitle, $title, $body, $labels);
+        $id = $this->client->createChild($space, $parent, $parentTitle, $title, $body);
+        $failed = $this->client->addLabels($id, $labels);
         $url = sprintf('%s/spaces/%s/pages/%s', rtrim($this->baseUrl, '/'), $space, $id);
 
-        return new PublishResult('done', array_merge($lines, [sprintf('created page %s', $id)]), [$url]);
+        return new PublishResult('done', array_merge($lines, [sprintf('created page %s', $id)], $failed === [] ? [] : [sprintf('labels not added (add them by hand): %s', implode(' ', $failed))]), [$url]);
     }
 
     /**

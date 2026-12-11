@@ -137,6 +137,48 @@ final class AgirActionClient
         return $labelsApplied;
     }
 
+    /**
+     * Adds the labels the page does not have yet, the way the editor's label dialog does: the UI REST endpoint of the
+     * editor (/rest/ui/1.0/content/{id}/labels), which is not the blocked classic API. The forms of a page carry no
+     * label field on an existing page, and nothing proves the create form applies its own, so this is the way the
+     * labels of the template reach every page, created or updated. Labels already on the page are left alone.
+     *
+     * @param list<string> $labels
+     *
+     * @return list<string> the labels that could not be added (empty when all are on the page)
+     */
+    public function addLabels(string $pageId, array $labels): array
+    {
+        $labels = array_values(array_unique(array_filter(array_map('trim', $labels), static fn (string $label): bool => $label !== '')));
+        if ($labels === []) {
+            return [];
+        }
+        $path = sprintf('/rest/ui/1.0/content/%s/labels', rawurlencode($pageId));
+        $headers = ['Authorization' => 'Bearer '.(string) $this->token, 'X-Atlassian-Token' => 'no-check', 'Accept' => 'application/json'];
+
+        $present = [];
+        $list = $this->http->request('GET', $this->url($path), ['headers' => $headers]);
+        if ($list->getStatusCode() === 200) {
+            $data = json_decode($list->getContent(false), true);
+            foreach (is_array($data) ? ($data['labels'] ?? []) : [] as $label) {
+                $present[] = (string) ($label['name'] ?? '');
+            }
+        }
+        $missing = array_values(array_diff($labels, $present));
+        $failed = [];
+        foreach ($missing as $index => $name) {
+            $response = $this->http->request('POST', $this->url($path), [
+                'headers' => $headers + ['Content-Type' => 'application/json'],
+                'body' => json_encode([['name' => $name, 'prefix' => 'global', 'id' => $index + 1]], JSON_THROW_ON_ERROR),
+            ]);
+            if ($response->getStatusCode() < 200 || $response->getStatusCode() >= 300) {
+                $failed[] = $name;
+            }
+        }
+
+        return $failed;
+    }
+
     public function configured(): bool
     {
         return (string) $this->token !== '';
