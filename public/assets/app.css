@@ -597,3 +597,14 @@ fieldset.object[data-kind="group"]:not(.root) { border-left: 4px solid var(--kin
 /* checkboxes of the tree and of "All pages" are their own size: the field rules above are for text inputs */
 .selection input[type="checkbox"] { width: auto; height: auto; padding: 0; margin: 0; flex: none; accent-color: var(--primary); }
 .selection .sel-label span { white-space: normal; }
+
+/* ---------- rich fields shown as plain HTML until they are edited (richtext.js) ---------- */
+/* Quill draws the markers of its lists itself; the static text uses the ones of the browser. */
+.rich-editor.is-static { cursor: text; outline: none; }
+.rich-editor.is-static .ql-editor { overflow: visible; height: auto; }
+.rich-editor.is-static .ql-editor ul, .rich-editor.is-static .ql-editor ol { padding-left: 1.6em; }
+.rich-editor.is-static .ql-editor li { list-style: revert; padding-left: 0; }
+.rich-editor.is-static .ql-editor li[data-list="checked"], .rich-editor.is-static .ql-editor li[data-list="unchecked"] { list-style: none; }
+.rich-editor.is-static .ql-editor li[data-list="checked"]::before { content: "\2611\00a0"; }
+.rich-editor.is-static .ql-editor li[data-list="unchecked"]::before { content: "\2610\00a0"; }
+.rich-editor.is-static .ql-editor pre { background: var(--code-bg); color: var(--text-2); border-radius: 6px; font-family: var(--mono); font-size: 12.5px; padding: 8px 10px; overflow: auto; }

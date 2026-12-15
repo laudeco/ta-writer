@@ -215,7 +215,10 @@
                 if (window.TACollapse) {
                     window.TACollapse.expandTo(target); // a collapsed block would hide the place it jumps to
                 }
-                target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+                // a short move is animated; a long one (across a large analysis) is a jump, an animation over tens of thousands of
+                // pixels is what made the page crawl
+                var far = Math.abs(target.getBoundingClientRect().top) > window.innerHeight * 1.5;
+                target.scrollIntoView({ behavior: reduce || far ? 'auto' : 'smooth', block: 'start' });
                 markActive(target.id);
             }
         });

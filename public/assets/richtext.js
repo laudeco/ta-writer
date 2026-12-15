@@ -51,6 +51,7 @@
         if (editors.has(el) || el.getAttribute('data-rich-ready') === 'true') {
             return editors.get(el);
         }
+        leaveStatic(el);
         var format = shell(el).getAttribute('data-format') || 'markdown';
         var toolbar = toolbarFor(format);
         var modules = {};
@@ -124,33 +125,32 @@
         wireSource(f);
     }
 
-    // One observer for every field, and one editor started per frame: a Quill takes a few milliseconds to build (toolbar,
-    // clipboard conversion of the stored value), and several of them in the same scroll task are what made the page stutter.
+    // A field is READ as plain HTML, with the style of the editor: building a Quill (50 to 170 ms each, toolbar and
+    // clipboard conversion of the stored value) for every field the page scrolls past is what made reading a large analysis
+    // stutter. The editor starts when the person clicks in the field or reaches it with the keyboard.
     var shared = null;
-    var starting = [];
-    var starter = null;
 
-    function startNext() {
-        starter = null;
-        var el = starting.shift();
-        if (el) {
-            instantiate(el);
+    function showStatic(el) {
+        if (el.getAttribute('data-rich-ready') === 'true' || el.classList.contains('is-static')) {
+            return;
         }
-        if (starting.length > 0) {
-            starter = window.requestAnimationFrame(startNext);
-        }
+        var html = el.getAttribute('data-html') || '';
+        el.classList.add('is-static', 'ql-container', 'ql-snow');
+        el.setAttribute('tabindex', '0');
+        el.innerHTML = '<div class="ql-editor' + (html === '' ? ' ql-blank' : '') + '" data-placeholder="Write here…">' + (html === '' ? '<p><br></p>' : html) + '</div>';
     }
 
-    function enqueue(el) {
-        starting.push(el);
-        if (starter === null) {
-            starter = window.requestAnimationFrame(startNext);
+    function leaveStatic(el) {
+        if (el.classList.contains('is-static')) {
+            el.classList.remove('is-static', 'ql-container', 'ql-snow');
+            el.removeAttribute('tabindex');
+            el.innerHTML = '';
         }
     }
 
     function observe(el) {
         if (!('IntersectionObserver' in window)) {
-            instantiate(el);
+            showStatic(el);
             return;
         }
         if (shared === null) {
@@ -158,12 +158,29 @@
                 entries.forEach(function (entry) {
                     if (entry.isIntersecting) {
                         shared.unobserve(entry.target);
-                        enqueue(entry.target);
+                        showStatic(entry.target);
                     }
                 });
-            }, { rootMargin: '300px 0px' });
+            }, { rootMargin: '600px 0px' });
         }
         shared.observe(el);
+    }
+
+    // The editor replaces the static text at the place the person clicked: the toolbar that appears above must not push
+    // the field down under the pointer.
+    function startEditing(el) {
+        if (el.getAttribute('data-rich-ready') === 'true') {
+            return;
+        }
+        var before = el.getBoundingClientRect().top;
+        var quill = instantiate(el);
+        var shift = el.getBoundingClientRect().top - before;
+        if (shift !== 0) {
+            window.scrollBy(0, shift);
+        }
+        if (quill) {
+            quill.focus();
+        }
     }
 
     function initField(f) {
@@ -174,8 +191,15 @@
         el.setAttribute('data-rich-init', 'true');
         addChrome(f);
         observe(el);
-        // a click on the field starts the editor right away, even before it scrolls into view
-        el.addEventListener('click', function () { instantiate(el); }, { once: true });
+        // a click starts the editor, unless the person is selecting text to copy it (the editor would drop the selection)
+        el.addEventListener('click', function () {
+            var selection = window.getSelection();
+            if (selection && !selection.isCollapsed && el.contains(selection.anchorNode)) {
+                return;
+            }
+            startEditing(el);
+        });
+        el.addEventListener('focusin', function () { startEditing(el); });
     }
 
     // switching the document format: the editors change with it
