@@ -427,15 +427,16 @@ pre.json {
 .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; background: transparent; }
 .seg button[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); }
-.preview-toggle { display: none; }
-.preview-close { display: none; }
+/* hides the preview: on a wide screen the editor then takes the full width (the drawer of narrow screens is below) */
+@media (min-width: 1281px) {
+    .editor-layout.preview-hidden { grid-template-columns: 260px minmax(0, 1fr); }
+    .editor-layout.preview-hidden .doc-preview { display: none; }
+}
 @media (max-width: 1280px) {
     .editor-layout { grid-template-columns: 260px minmax(0, 1fr); }
     .doc-preview { position: fixed; top: 60px; right: 0; bottom: 0; width: min(560px, 94vw); max-height: none; z-index: 30; border-radius: 0; transform: translateX(105%); transition: transform .2s ease; }
     .doc-preview.is-open { transform: none; visibility: visible; }
     .doc-preview:not(.is-open) { visibility: hidden; }
-    .preview-toggle { display: inline-flex; }
-    .preview-close { display: inline-flex; }
 }
 @media (max-width: 1100px) {
     .editor-layout { grid-template-columns: minmax(0, 1fr); }

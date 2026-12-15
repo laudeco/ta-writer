@@ -224,7 +224,16 @@
                 scheduleBuild();
             }
         });
-        new MutationObserver(scheduleBuild).observe(form, { childList: true, subtree: true });
+        // the editors start inside the form while it scrolls (Quill builds its toolbar and its content): that is not a change
+        // of the outline, so only the mutations outside the rich fields rebuild it
+        new MutationObserver(function (records) {
+            var relevant = records.some(function (record) {
+                return !(record.target.closest && record.target.closest('[data-rich]'));
+            });
+            if (relevant) {
+                scheduleBuild();
+            }
+        }).observe(form, { childList: true, subtree: true });
         build();
     }
 

@@ -11,6 +11,7 @@
     var pending = new Map(); // diagram source -> request in flight
     var queue = [];
     var running = 0;
+    var outOfDate = false; // an update was skipped while the panel was hidden
     var requestId = 0; // only the answer to the latest request is shown
 
     // "epics.0.technicalStories.2": the kind and the position of each item from the top of the document
@@ -185,8 +186,20 @@
 
     // ---------- updates ----------
 
+    // the panel is a column on a wide screen and a drawer on a narrow one: when it is not on screen nothing is rendered
+    // (the drawer closed would otherwise post the whole form to the server at every section the person scrolls past)
+    function visible() {
+        return root.getClientRects().length > 0 && window.getComputedStyle(root).visibility !== 'hidden';
+    }
+
     function update() {
         clearTimeout(timer);
+        if (!visible()) {
+            outOfDate = true;
+
+            return;
+        }
+        outOfDate = false;
         var path = currentPath();
         if (controller) {
             controller.abort();
@@ -243,11 +256,41 @@
         });
     }
 
-    function setOpen(open) {
-        root.classList.toggle('is-open', open);
+    // On a wide screen the panel is a column the person can hide (the editor then takes the full width, and nothing is
+    // rendered); the choice is remembered. On a narrow screen it is a drawer: open or closed.
+    var HIDDEN_KEY = 'ta-writer.preview.hidden';
+    var wide = window.matchMedia ? window.matchMedia('(min-width: 1281px)') : { matches: true };
+    var hiddenOnWide = false;
+
+    function isShown() {
+        return wide.matches ? !hiddenOnWide : root.classList.contains('is-open');
+    }
+
+    function paintToggle() {
         var toggle = document.querySelector('[data-preview-toggle]');
         if (toggle) {
-            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            toggle.setAttribute('aria-expanded', isShown() ? 'true' : 'false');
+        }
+        var layout = document.querySelector('.editor-layout');
+        if (layout) {
+            layout.classList.toggle('preview-hidden', hiddenOnWide);
+        }
+    }
+
+    function setOpen(open) {
+        if (wide.matches) {
+            hiddenOnWide = !open;
+            try {
+                localStorage.setItem(HIDDEN_KEY, hiddenOnWide ? '1' : '0');
+            } catch (error) {
+                // the choice lasts for this page only
+            }
+        } else {
+            root.classList.toggle('is-open', open);
+        }
+        paintToggle();
+        if (open && outOfDate) {
+            update();
         }
     }
 
@@ -256,6 +299,19 @@
         form = document.getElementById('editor');
         if (!root || !form) {
             return;
+        }
+        try {
+            hiddenOnWide = localStorage.getItem(HIDDEN_KEY) === '1';
+        } catch (error) {
+            hiddenOnWide = false;
+        }
+        if (wide.addEventListener) {
+            wide.addEventListener('change', function () {
+                paintToggle();
+                if (isShown() && outOfDate) {
+                    update();
+                }
+            });
         }
         body = root.querySelector('[data-preview-body]');
         status = root.querySelector('[data-preview-status]');
@@ -270,20 +326,23 @@
         root.querySelector('[data-preview-close]').addEventListener('click', function () { setOpen(false); });
         var toggle = document.querySelector('[data-preview-toggle]');
         if (toggle) {
-            toggle.addEventListener('click', function () { setOpen(!root.classList.contains('is-open')); });
+            toggle.addEventListener('click', function () { setOpen(!isShown()); });
         }
 
         root.querySelector('[data-preview-retry]').addEventListener('click', function () { update(); });
         form.addEventListener('input', schedule);
         form.addEventListener('change', schedule);
         if (window.TADocNav) {
+            // the section in view changes at every block crossed while scrolling: wait for the scroll to settle
             window.TADocNav.onActiveChange(function () {
                 if (mode === 'section') {
-                    update();
+                    clearTimeout(timer);
+                    timer = setTimeout(update, 350);
                 }
             });
         }
         markModes();
+        paintToggle();
         update();
     }
 

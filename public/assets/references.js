@@ -148,7 +148,7 @@
         // the lists themselves change their options when rebuilt: those changes must not start another rebuild
         new MutationObserver(function (records) {
             var relevant = records.some(function (record) {
-                return !(record.target.closest && record.target.closest('[data-reference-select]'));
+                return !(record.target.closest && record.target.closest('[data-reference-select], [data-rich]'));
             });
             if (relevant) {
                 schedule();

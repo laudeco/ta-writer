@@ -124,20 +124,46 @@
         wireSource(f);
     }
 
+    // One observer for every field, and one editor started per frame: a Quill takes a few milliseconds to build (toolbar,
+    // clipboard conversion of the stored value), and several of them in the same scroll task are what made the page stutter.
+    var shared = null;
+    var starting = [];
+    var starter = null;
+
+    function startNext() {
+        starter = null;
+        var el = starting.shift();
+        if (el) {
+            instantiate(el);
+        }
+        if (starting.length > 0) {
+            starter = window.requestAnimationFrame(startNext);
+        }
+    }
+
+    function enqueue(el) {
+        starting.push(el);
+        if (starter === null) {
+            starter = window.requestAnimationFrame(startNext);
+        }
+    }
+
     function observe(el) {
         if (!('IntersectionObserver' in window)) {
             instantiate(el);
             return;
         }
-        var io = new IntersectionObserver(function (entries) {
-            entries.forEach(function (entry) {
-                if (entry.isIntersecting) {
-                    instantiate(entry.target);
-                    io.unobserve(entry.target);
-                }
-            });
-        }, { rootMargin: '300px 0px' });
-        io.observe(el);
+        if (shared === null) {
+            shared = new IntersectionObserver(function (entries) {
+                entries.forEach(function (entry) {
+                    if (entry.isIntersecting) {
+                        shared.unobserve(entry.target);
+                        enqueue(entry.target);
+                    }
+                });
+            }, { rootMargin: '300px 0px' });
+        }
+        shared.observe(el);
     }
 
     function initField(f) {
