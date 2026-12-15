@@ -177,8 +177,7 @@
         if (window.TACollapse) {
             window.TACollapse.expandTo(target);
         }
-        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+        target.scrollIntoView({ behavior: 'auto', block: 'center' });
         if (entry.field && typeof entry.field.focus === 'function') {
             entry.field.focus({ preventScroll: true });
         }

@@ -211,14 +211,11 @@
             event.preventDefault();
             var target = document.getElementById(a.getAttribute('data-nav-target'));
             if (target) {
-                var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
                 if (window.TACollapse) {
                     window.TACollapse.expandTo(target); // a collapsed block would hide the place it jumps to
                 }
-                // a short move is animated; a long one (across a large analysis) is a jump, an animation over tens of thousands of
-                // pixels is what made the page crawl
-                var far = Math.abs(target.getBoundingClientRect().top) > window.innerHeight * 1.5;
-                target.scrollIntoView({ behavior: reduce || far ? 'auto' : 'smooth', block: 'start' });
+                // no animation in this tool: the page jumps to the block (an animation over a large analysis made it crawl)
+                target.scrollIntoView({ behavior: 'auto', block: 'start' });
                 markActive(target.id);
             }
         });
