@@ -228,7 +228,8 @@
         // of the outline, so only the mutations outside the rich fields rebuild it
         new MutationObserver(function (records) {
             var relevant = records.some(function (record) {
-                return !(record.target.closest && record.target.closest('[data-rich]'));
+                // a node Quill built and dropped while converting a value is already detached when the records arrive
+                return record.target.isConnected && !(record.target.closest && record.target.closest('[data-rich]'));
             });
             if (relevant) {
                 scheduleBuild();

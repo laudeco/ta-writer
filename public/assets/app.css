@@ -427,9 +427,9 @@ pre.json {
 .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
 .seg button { border: 0; border-radius: 0; background: transparent; }
 .seg button[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); }
-/* hides the preview: on a wide screen the editor then takes the full width (the drawer of narrow screens is below) */
+/* hides the preview: on a wide screen the outline is wider and the editor takes the rest of the width (the drawer of narrow screens is below) */
 @media (min-width: 1281px) {
-    .editor-layout.preview-hidden { grid-template-columns: 260px minmax(0, 1fr); }
+    .editor-layout.preview-hidden { grid-template-columns: clamp(320px, 24vw, 460px) minmax(0, 1fr); }
     .editor-layout.preview-hidden .doc-preview { display: none; }
 }
 @media (max-width: 1280px) {

@@ -9,6 +9,7 @@
     var INDENT = '\u00a0\u00a0\u00a0\u00a0';
     var form = null;
     var timer = null;
+    var lastSignature = null; // the references the lists were last built from
 
     // the field of this item only: the fields of the items nested in it belong to them
     function ownValue(item, name) {
@@ -71,16 +72,17 @@
         return new Array(times + 1).join(text);
     }
 
-    // the list is rebuilt keeping the value chosen; a value that is gone is kept and marked
-    function rebuild(select) {
-        var value = select.value || select.getAttribute('data-value') || '';
+    // The options are computed once for all the lists: they are the same for each of them, and collecting them walks the
+    // whole document. Each list receives a copy. (They were collected once per list: with a few hundred lists and items,
+    // that blocked the page for seconds.)
+    function build() {
         var groups = collect();
         var known = {};
-        select.innerHTML = '';
+        var fragment = document.createDocumentFragment();
         var empty = document.createElement('option');
         empty.value = '';
         empty.textContent = '—';
-        select.appendChild(empty);
+        fragment.appendChild(empty);
         groups.forEach(function (group) {
             var optgroup = document.createElement('optgroup');
             optgroup.label = group.label;
@@ -88,9 +90,19 @@
                 known[entry.ref] = true;
                 optgroup.appendChild(optionFor(entry));
             });
-            select.appendChild(optgroup);
+            fragment.appendChild(optgroup);
         });
-        if (value !== '' && !known[value]) {
+
+        return { signature: JSON.stringify(groups), known: known, fragment: fragment };
+    }
+
+    // the list is rebuilt keeping the value chosen; a value that is gone is kept and marked
+    function rebuild(select, built) {
+        built = built || build();
+        var value = select.value || select.getAttribute('data-value') || '';
+        select.innerHTML = '';
+        select.appendChild(built.fragment.cloneNode(true));
+        if (value !== '' && !built.known[value]) {
             var orphan = document.createElement('option');
             orphan.value = value;
             orphan.textContent = value + ' (not in the document)';
@@ -106,11 +118,17 @@
 
     // a list the person is opening is not rebuilt under the mouse: it is refreshed when it loses the focus
     function rebuildAll() {
+        var built = build();
+        // nothing in the references changed (a mutation of the form that is not a title or a reference): the lists are right
+        if (built.signature === lastSignature) {
+            return;
+        }
+        lastSignature = built.signature;
         document.querySelectorAll('[data-reference-select]').forEach(function (select) {
             if (document.activeElement === select) {
                 select.setAttribute('data-stale', '');
             } else {
-                rebuild(select);
+                rebuild(select, built);
             }
         });
     }
@@ -121,11 +139,16 @@
     }
 
     function initIn(root) {
+        var built = null;
         (root || document).querySelectorAll('[data-reference-select]').forEach(function (select) {
             if (select.hasAttribute('data-stale') || select.getAttribute('data-value') !== null || select.options.length <= 1) {
-                rebuild(select);
+                built = built || build();
+                rebuild(select, built);
             }
         });
+        if (built !== null) {
+            lastSignature = built.signature;
+        }
     }
 
     function init() {
@@ -148,7 +171,8 @@
         // the lists themselves change their options when rebuilt: those changes must not start another rebuild
         new MutationObserver(function (records) {
             var relevant = records.some(function (record) {
-                return !(record.target.closest && record.target.closest('[data-reference-select], [data-rich]'));
+                // a node Quill built and dropped while converting a value is already detached when the records arrive
+                return record.target.isConnected && !(record.target.closest && record.target.closest('[data-reference-select], [data-rich]'));
             });
             if (relevant) {
                 schedule();
