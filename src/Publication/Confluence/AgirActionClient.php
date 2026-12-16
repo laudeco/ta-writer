@@ -64,6 +64,11 @@ final class AgirActionClient
         $html = $this->get(sprintf('/pages/templates2/editpagetemplate.action?entityId=%s&key=%s', $entityId, rawurlencode($spaceKey)));
         $storage = $this->textareaById($html, 'wysiwygTextarea');
         if ($storage === null) {
+            // AGIR answers a template the token may not edit with a 200 "Not Permitted" page: say so, it is not an empty template
+            if ($this->isNotPermitted($html)) {
+                throw new \RuntimeException(sprintf('AGIR refused access to the page template %s (Not Permitted): the account of the token cannot open the template editor of space %s. Ask an administrator of the space for the right to edit its page templates.', $entityId, $spaceKey));
+            }
+
             throw new \RuntimeException(sprintf('AGIR page template %s has no editor content.', $entityId));
         }
 
@@ -437,6 +442,13 @@ final class AgirActionClient
         $textarea = $this->dom($html)->getElementById($id);
 
         return $textarea instanceof \DOMElement ? $textarea->textContent : null;
+    }
+
+    private function isNotPermitted(string $html): bool
+    {
+        $titles = $this->dom($html)->getElementsByTagName('title');
+
+        return $titles->length > 0 && stripos((string) $titles->item(0)?->textContent, 'Not Permitted') !== false;
     }
 
     private function dom(string $html): \DOMDocument

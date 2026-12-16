@@ -123,6 +123,15 @@ final class AgirActionClientTest extends TestCase
         self::assertSame('My page', $sent[1]['body']['title']);
     }
 
+    public function testTemplateRefusedByAgirIsReportedAsNotPermitted(): void
+    {
+        $client = $this->client([new MockResponse('<html><head><title>Not Permitted - AGIR Space</title></head><body></body></html>', ['http_code' => 200])]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('refused access to the page template 1942192145 (Not Permitted)');
+        $client->templateOf('1942192145', 'CFDITS');
+    }
+
     public function testAddLabelsPostsOnlyTheMissingOnesToTheEditorEndpoint(): void
     {
         $calls = [];
